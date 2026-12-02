@@ -694,6 +694,12 @@
 #define TOUCH_DISABLE_CONTROL_PHASE 1
 #ifndef LEGACY_I2C
 #define TOUCH_RESET \
+    gpio_config_t int_cfg; \
+    memset(&int_cfg,0,sizeof(int_cfg)); \
+    int_cfg.mode = GPIO_MODE_OUTPUT; \
+    int_cfg.pin_bit_mask = 1ULL << 4; \
+    ESP_ERROR_CHECK(gpio_config(&int_cfg)); \
+    gpio_set_level((gpio_num_t)4, 0); \
     i2c_master_bus_handle_t bus; \
     ESP_ERROR_CHECK(i2c_master_get_bus_handle((i2c_port_num_t)TOUCH_I2C_HOST,&bus)); \
     i2c_master_dev_handle_t i2c=NULL; \
@@ -708,14 +714,14 @@
     ESP_ERROR_CHECK(i2c_master_bus_rm_device(i2c)); \
     dev_cfg.device_address = 0x38; \
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &dev_cfg,&i2c)); \
-    write_buf = 0x2C; \
+    write_buf = 0x2C; /* TP_RST low, INT already low */ \
     ESP_ERROR_CHECK(i2c_master_transmit(i2c,&write_buf,1,1000 )); \
     esp_rom_delay_us(100 * 1000); \
-    gpio_set_level((gpio_num_t)4, 0); \
-    esp_rom_delay_us(100 * 1000); \
-    write_buf = 0x2E; \
+    write_buf = 0x2E; /* TP_RST high -> latches 0x5D */ \
     ESP_ERROR_CHECK(i2c_master_transmit(i2c,&write_buf,1,1000 )); \
-    esp_rom_delay_us(200 * 1000); \
+    esp_rom_delay_us(50 * 1000); /* hold INT low after reset */ \
+    gpio_set_direction((gpio_num_t)4, GPIO_MODE_INPUT); /* release INT */ \
+    esp_rom_delay_us(150 * 1000); \
     ESP_ERROR_CHECK(i2c_master_bus_rm_device(i2c))
 #else
 #define TOUCH_RESET \
@@ -724,6 +730,11 @@
     write_buf = 0x2c;\
     ESP_ERROR_CHECK(i2c_master_write_to_device((i2c_port_t)TOUCH_I2C_HOST,0x38,&write_buf,1,portMAX_DELAY));\
     esp_rom_delay_us(100 * 1000);\
+    gpio_config_t int_cfg; \
+    memset(&int_cfg,0,sizeof(int_cfg)); \
+    int_cfg.mode = GPIO_MODE_OUTPUT; \
+    int_cfg.pin_bit_mask = 1ULL << 4; \
+    ESP_ERROR_CHECK(gpio_config(&int_cfg)); \
     gpio_set_level((gpio_num_t)4, 0);\
     write_buf = 0x2E;\
     ESP_ERROR_CHECK(i2c_master_write_to_device((i2c_port_t)TOUCH_I2C_HOST,0x38,&write_buf,1,portMAX_DELAY));\
