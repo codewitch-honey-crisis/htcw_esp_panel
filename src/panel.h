@@ -20,6 +20,14 @@
 extern "C" {
 #endif
 
+#ifdef PANEL_USE_SWSPI
+/// @brief Retrieves a software SPI bus, creating the panel's software buses if needed.
+/// Use this to attach additional devices (via esp_lcd_new_panel_io_swspi()) to a SW_SPI_x bus.
+/// @param host The host, SW_SPI_1 through SW_SPI_4
+/// @return The bus handle, or NULL if that bus is not used by the panel
+swspi_bus_handle_t panel_sw_spi_bus(int host);
+#endif
+
 #ifdef LCD_BUS
 /// @brief Initializes the display
 void panel_lcd_init(void);

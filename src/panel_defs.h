@@ -4,6 +4,13 @@
 #define SPI_2 1
 #define SPI_3 2
 #define SPI_4 3
+// software (bit-banged) SPI buses. Values are kept well away from the
+// hardware spi_host_device_t range so they can never be mistaken for one.
+#define SW_SPI_1 16
+#define SW_SPI_2 17
+#define SW_SPI_3 18
+#define SW_SPI_4 19
+#define PANEL_IS_SW_SPI(host) (((host)>=SW_SPI_1) && ((host)<=SW_SPI_4))
 #define I2C_1 0
 #define I2C_2 1
 #define MMC_1 0
@@ -262,7 +269,7 @@
 #if defined(EXPANDER_BUS)
 #define EXPANDER
 #endif
-#if defined(EXAPNDER_BUS) && (EXPANDER_BUS == PANEL_BUS_SPI)
+#if defined(EXPANDER_BUS) && (EXPANDER_BUS == PANEL_BUS_SPI)
 #ifndef EXPANDER_TRANSFER_SIZE
 #define EXPANDER_TRANSFER_SIZE 1024
 #endif

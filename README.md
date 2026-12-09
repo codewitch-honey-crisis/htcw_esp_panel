@@ -158,6 +158,17 @@ Can also have `LCD_PIN_NUM_CS`,`LCD_PIN_NUM_RST`, `LCD_PIN_NUM_INT`, `LCD_INT_ON
 
 Note that if you're sharing the SPI bus with something that needs output like an SD reader, you should provide a MOSI pin definition here.
 
+#### Software SPI
+`TOUCH_SPI_HOST` (and `POWER_SPI_HOST`/`EXPANDER_SPI_HOST`) can also be `SW_SPI_1` through `SW_SPI_4`, which bit-bangs the bus over GPIO using [htcw_esp_lcd_panel_io_swspi](https://github.com/codewitch-honey-crisis/htcw_esp_lcd_panel_io_swspi). Use this when the device is wired to pins that no free hardware SPI host can serve, like the touch controller on the Cheap Yellow Display (CYD_2432S028).
+
+- Only `CLK`, `MOSI` and `MISO` are supported (no quad/octal data pins)
+- The clock tops out at 2MHz. A higher `TOUCH_CLOCK_HZ` is clamped with a warning
+- The LCD and SD card cannot use software SPI
+- Several devices can share one `SW_SPI_x` bus (each with its own CS). Pin sharing and conflict checks work the same as for hardware hosts
+- `panel_sw_spi_bus(SW_SPI_x)` returns the bus handle if you want to attach your own devices to it
+
+Example setting: `SW_SPI_1`
+
 ### TOUCH_I2C_HOST
 The I2C host for the touch panel connected via I2C
 

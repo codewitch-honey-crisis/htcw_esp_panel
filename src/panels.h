@@ -559,55 +559,65 @@
 #define SD_PIN_NUM_CS 10
 #endif // MATOUCH_ESP_DISPLAY_PARALLEL_43
 
-#ifdef MATOUCH_ESP_DISPLAY_PARALLEL_7 // untested 1024x600 only (I gave mine away)
+#ifdef MATOUCH_ESP_DISPLAY_PARALLEL_7 // untested 1024x600 only (I gave mine away). Verified against Makerfabs' 1024x600 ("SCREEN_HD") examples
+#ifdef PANEL_DEPENDENCIES
 // lib_deps = codewitch-honey-crisis/htcw_esp_lcd_touch_gt911
+#include "esp_lcd_touch_gt911.h"
+#endif
 #define LCD_BCKL_ON_LEVEL 0
 #define LCD_PIN_NUM_DE 40
 #define LCD_PIN_NUM_VSYNC 41
 #define LCD_PIN_NUM_HSYNC 39
 #define LCD_PIN_NUM_CLK 42
+// B0-B4
 #define LCD_PIN_NUM_D00 8
 #define LCD_PIN_NUM_D01 3
 #define LCD_PIN_NUM_D02 46
 #define LCD_PIN_NUM_D03 9
 #define LCD_PIN_NUM_D04 1
+// G0-G5
 #define LCD_PIN_NUM_D05 5
 #define LCD_PIN_NUM_D06 6
 #define LCD_PIN_NUM_D07 7
 #define LCD_PIN_NUM_D08 15
 #define LCD_PIN_NUM_D09 16
 #define LCD_PIN_NUM_D10 4
+// R0-R4
 #define LCD_PIN_NUM_D11 45
 #define LCD_PIN_NUM_D12 48
 #define LCD_PIN_NUM_D13 47
 #define LCD_PIN_NUM_D14 21
 #define LCD_PIN_NUM_D15 14
 #define LCD_PIN_NUM_BCKL 10
-#define LCD_HSYNC_POLARITY 1
-#define LCD_HSYNC_FRONT_PORCH 210
-#define LCD_HSYNC_PULSE_WIDTH 30
-#define LCD_HSYNC_BACK_PORCH 16
-#define LCD_VSYNC_POLARITY 0
-#define LCD_VSYNC_FRONT_PORCH 22
-#define LCD_VSYNC_PULSE_WIDTH 13
-#define LCD_VSYNC_BACK_PORCH 10
-#define LCD_CLK_ON_LEVEL 0
-#define LCD_DE_ON_LEVEL 0
+// 1024x600 timings (the 800x480 model uses different ones)
+// hsync/vsync polarity 1 => both idle high (hsync_idle_low is fixed at 0 in panel.c)
+#define LCD_HSYNC_FRONT_PORCH 40
+#define LCD_HSYNC_PULSE_WIDTH 48
+#define LCD_HSYNC_BACK_PORCH 128
+#define LCD_VSYNC_FRONT_PORCH 13
+#define LCD_VSYNC_PULSE_WIDTH 3
+#define LCD_VSYNC_BACK_PORCH 45
+#define LCD_VSYNC_ON_LEVEL 0
+#define LCD_CLK_ACTIVE_NEG 1
+#define LCD_CLK_ON_LEVEL 1
+#define LCD_DE_ON_LEVEL 1
 #define LCD_BIT_DEPTH 16
 #define LCD_HRES 1024
 #define LCD_VRES 600
 #define LCD_TRANSFER_IN_SPIRAM 1
-#define LCD_COLOR_SPACE LCD_COLOR_BGR
-#define LCD_SWAP_COLOR_BYTES 0
+// same wiring order as the MaTouch 4.3"
+#define LCD_COLOR_SPACE LCD_COLOR_RGB
+#define LCD_SWAP_COLOR_BYTES 1
 #define LCD_TRANSFER_SIZE 0
 #define LCD_FRAMEBUFFER_COUNT 2
+// bounce buffers of 10 lines each (the default of 1/10th of the screen
+// would need ~240KB of internal RAM at this resolution)
+#define LCD_DIVISOR 60
 #ifdef CONFIG_SPIRAM_MODE_QUAD
     #define LCD_CLOCK_HZ (6 * 1000 * 1000)
 #else
-    #define LCD_CLOCK_HZ (10 * 1000 * 1000)
+    #define LCD_CLOCK_HZ (16 * 1000 * 1000)
 #endif
-#define LCD_TRANSFER_SIZE 0
-#define LCD_FRAMEBUFFER_COUNT 2
 #define TOUCH_I2C_HOST I2C_1
 #define TOUCH_PIN_NUM_SCL 18
 #define TOUCH_PIN_NUM_SDA 17
@@ -615,14 +625,14 @@
 #define TOUCH_I2C_ADDRESS ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS
 #define TOUCH_CLOCK_HZ (400*1000)
 #define TOUCH_PIN_NUM_RST 38
-#define TOUCH_HRES 480
-#define TOUCH_VRES 272
+// GT911 reports in native 1024x600 on this model, so TOUCH_HRES/VRES default to the LCD's
 #define TOUCH_RST_ON_LEVEL 0
 #define TOUCH_INT_ON_LEVEL 0
 #define TOUCH_DC_BIT_OFFSET 0
 #define TOUCH_CMD_BITS 16
 #define TOUCH_PARAM_BITS 0
 #define TOUCH_DISABLE_CONTROL_PHASE 1
+// SDMMC, 1-bit
 #define SD_PIN_NUM_CMD 11
 #define SD_PIN_NUM_CLK 12
 #define SD_PIN_NUM_D00 13
@@ -922,6 +932,7 @@ st7703_vendor_config_t vendor_config = { \
 #define LCD_CLOCK_HZ ((uint32_t)(40*(1000*1000)))
 #define LCD_COLOR_SPACE LCD_COLOR_BGR
 #define LCD_PIN_NUM_BCKL 21
+#define LCD_BCKL_PWM_CHANNEL 0
 #define LCD_PIN_NUM_MOSI 13
 #define LCD_PIN_NUM_CLK 14
 #define LCD_PIN_NUM_CS 15
@@ -931,23 +942,30 @@ st7703_vendor_config_t vendor_config = { \
 // END LCD configuration
 
 // BEGIN Touch configuration
+// The ESP32 has only two usable SPI hosts and the LCD and SD each take one,
+// so the XPT2046 (on its own pins) is driven over software SPI.
 #define TOUCH_INIT esp_lcd_touch_new_xpt2046
-#define TOUCH_SPI_HOST SPI_3
+#define TOUCH_SPI_HOST SW_SPI_1
 #define TOUCH_PIN_NUM_INT 36
 #define TOUCH_PIN_NUM_MOSI 32
 #define TOUCH_PIN_NUM_MISO 39
 #define TOUCH_PIN_NUM_CLK 25
 #define TOUCH_PIN_NUM_CS 33
 #define TOUCH_INT_ON_LEVEL 1
+// touch coordinates are already in landscape LCD space
+#define TOUCH_HRES 320
+#define TOUCH_VRES 240
+#define TOUCH_SWAP_XY 0
 #define TOUCH_MIRROR_Y 0
 #define TOUCH_MIRROR_X 0
-#define TOUCH_TRANSFER_SIZE (8*1024)
-#define TOUCH_CLOCK_HZ (10*1000*1000)
+#define TOUCH_CLOCK_HZ (2*1000*1000)
 // END Touch configuration
 
 // BEGIN SD configuration
-#define SD_SPI_HOST SPI_2
-#define SD_PIN_NUM_MISO 12
+#define SD_SPI_HOST SPI_3
+#define SD_PIN_NUM_CLK 18
+#define SD_PIN_NUM_MOSI 23
+#define SD_PIN_NUM_MISO 19
 #define SD_PIN_NUM_CS 5
 // END SD configuration
 #endif

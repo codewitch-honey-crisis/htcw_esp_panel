@@ -20,6 +20,14 @@ device_config = {
     }
 }
 
+# Devices that may be placed on a software (bit-banged) SPI bus (SW_SPI_x).
+# The LCD needs a DC line and bulk color transfers, and SD needs a real
+# sdspi host, so neither can use one.
+sw_spi_capable = ["TOUCH", "POWER", "EXPANDER"]
+sw_spi_hosts = 4
+# A software SPI bus is 4-wire only: CLK, MOSI (D00) and MISO (D01)
+sw_spi_pins = ["CLK", "D00", "D01"]
+
 # Pin definitions for each bus type
 bus_pins = {
     "SPI": ["CLK", "D00", "D01", "D02", "D03", "D04", "D05", "D06", "D07"],
@@ -54,6 +62,17 @@ def generate_header_includes():
     #define PANEL_USE_SPI
 #endif""")
     
+    # Check if any device uses a software SPI bus
+    sw_conditions = [f"(defined({dev}_SPI_HOST) && PANEL_IS_SW_SPI({dev}_SPI_HOST))" for dev in spi_devices]
+    if sw_conditions:
+        joiner = ' || \\\n    '
+        output.append(f"""
+// Include the software SPI panel IO if any device uses a SW_SPI_x host
+#if {joiner.join(sw_conditions)}
+    #include "esp_lcd_panel_io_swspi.h"
+    #define PANEL_USE_SWSPI
+#endif""")
+
     # Check if any device uses I2C
     i2c_devices = get_devices_for_bus("I2C")
     i2c_conditions = []
@@ -169,6 +188,70 @@ def generate_cs_uniqueness_checks():
     #error "{dev1}_PIN_NUM_CS and {dev2}_PIN_NUM_CS both use GPIO " ##{dev1}_PIN_NUM_CS " - CS pins must be unique"
 #endif""")
     
+    return "\n".join(output)
+
+def generate_sw_spi_checks():
+    """Generate checks for devices placed on software SPI buses"""
+    output = []
+    output.append("""
+// ============================================================================
+// SOFTWARE SPI CHECKS
+// ============================================================================
+// Pin conflicts and bus sharing for SW_SPI_x hosts are handled by the same
+// SPI checks above, since a SW_SPI_x host is just another host value.
+""")
+    for dev in get_devices_for_bus("SPI"):
+        if dev not in sw_spi_capable:
+            output.append(f"""
+#if defined({dev}_SPI_HOST) && PANEL_IS_SW_SPI({dev}_SPI_HOST)
+    #error "{dev} cannot be placed on a software SPI bus (SW_SPI_x). Use a hardware SPI host."
+#endif""")
+            continue
+        quad = [p for p in bus_pins["SPI"] if p not in sw_spi_pins and p != "CLK"]
+        conds = " || \\\n        ".join(
+            f"(defined({dev}_PIN_NUM_{p}) && ({dev}_PIN_NUM_{p} != -1))" for p in quad)
+        output.append(f"""
+#if defined({dev}_SPI_HOST) && PANEL_IS_SW_SPI({dev}_SPI_HOST)
+    #if !defined({dev}_PIN_NUM_CLK) || ({dev}_PIN_NUM_CLK == -1)
+        #error "{dev} is on a software SPI bus but has no CLK pin"
+    #endif
+    #if {conds}
+        #error "{dev} is on a software SPI bus, which only supports CLK, MOSI and MISO (no quad/octal data pins)"
+    #endif
+#endif""")
+    return "\n".join(output)
+
+def generate_sw_spi_consolidation():
+    """Generate SW_SPI_x host-level pin definitions from device pins"""
+    output = []
+    output.append("""
+#ifdef PANEL_USE_SWSPI""")
+    for host_num in range(1, sw_spi_hosts + 1):
+        host = f"SW_SPI_{host_num}"
+        conditions = [f"(defined({dev}_SPI_HOST) && ({dev}_SPI_HOST == {host}))" for dev in sw_spi_capable]
+        output.append(f"""
+// ------------- {host} consolidation -------------
+#if {' || '.join(conditions)}
+    #define {host}_HOST_USED""")
+        for pin in sw_spi_pins:
+            output.append(f"""
+    // Consolidate {pin} for {host}""")
+            for dev in sw_spi_capable:
+                output.append(f"""
+    #if defined({dev}_SPI_HOST) && ({dev}_SPI_HOST == {host}) && defined({dev}_PIN_NUM_{pin}) && ({dev}_PIN_NUM_{pin} != -1)
+        #ifndef {host}_PIN_NUM_{pin}
+            #define {host}_PIN_NUM_{pin} {dev}_PIN_NUM_{pin}
+        #endif
+    #endif""")
+            output.append(f"""
+    #ifndef {host}_PIN_NUM_{pin}
+        #define {host}_PIN_NUM_{pin} -1
+    #endif""")
+        output.append(f"""
+#endif // {host}""")
+    output.append("""
+#endif // PANEL_USE_SWSPI
+""")
     return "\n".join(output)
 
 def generate_host_consolidation():
@@ -355,10 +438,16 @@ with open("panel_pins.h", "w") as f:
     if cs_checks:
         f.write(cs_checks)
     
+    # Software SPI checks
+    f.write(generate_sw_spi_checks())
+
     # Host consolidation (now happens AFTER headers are included)
     host_consolidation = generate_host_consolidation()
     if host_consolidation:
         f.write(host_consolidation)
+
+    # Software SPI host consolidation
+    f.write(generate_sw_spi_consolidation())
     
     f.write("\n#endif // PANEL_PINS_H\n")
 

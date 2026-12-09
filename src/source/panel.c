@@ -169,6 +169,44 @@ static void spi_init() {
 }
 #endif
 
+#ifdef PANEL_USE_SWSPI
+static swspi_bus_handle_t sw_spi_buses[4] = {NULL, NULL, NULL, NULL};
+static bool swspi_initialized = false;
+static void swspi_init_bus(int index, int clk, int mosi, int miso) {
+    swspi_bus_config_t bus_cfg;
+    memset(&bus_cfg,0,sizeof(bus_cfg));
+    bus_cfg.scl_gpio_num = clk;
+    bus_cfg.mosi_gpio_num = mosi;
+    bus_cfg.miso_gpio_num = miso;
+    ESP_ERROR_CHECK(esp_lcd_new_swspi_bus(&bus_cfg,&sw_spi_buses[index]));
+}
+static void swspi_init() {
+    if(swspi_initialized) {
+        return;
+    }
+#ifdef SW_SPI_1_HOST_USED
+    swspi_init_bus(0,SW_SPI_1_PIN_NUM_CLK,SW_SPI_1_PIN_NUM_D00,SW_SPI_1_PIN_NUM_D01);
+#endif
+#ifdef SW_SPI_2_HOST_USED
+    swspi_init_bus(1,SW_SPI_2_PIN_NUM_CLK,SW_SPI_2_PIN_NUM_D00,SW_SPI_2_PIN_NUM_D01);
+#endif
+#ifdef SW_SPI_3_HOST_USED
+    swspi_init_bus(2,SW_SPI_3_PIN_NUM_CLK,SW_SPI_3_PIN_NUM_D00,SW_SPI_3_PIN_NUM_D01);
+#endif
+#ifdef SW_SPI_4_HOST_USED
+    swspi_init_bus(3,SW_SPI_4_PIN_NUM_CLK,SW_SPI_4_PIN_NUM_D00,SW_SPI_4_PIN_NUM_D01);
+#endif
+    swspi_initialized = true;
+}
+swspi_bus_handle_t panel_sw_spi_bus(int host) {
+    if(!PANEL_IS_SW_SPI(host)) {
+        return NULL;
+    }
+    swspi_init();
+    return sw_spi_buses[host-SW_SPI_1];
+}
+#endif
+
 #ifdef PANEL_USE_I2C
 static bool i2c_initialized = false;
 static void i2c_init() {
@@ -923,7 +961,11 @@ void panel_touch_init(void) {
         return; // already initialized
     }
 #if TOUCH_BUS == PANEL_BUS_SPI
+#if PANEL_IS_SW_SPI(TOUCH_SPI_HOST)
+    swspi_init();
+#else
     spi_init();
+#endif
 #endif    
 #if TOUCH_BUS == PANEL_BUS_I2C
     i2c_init();
@@ -999,8 +1041,46 @@ void panel_touch_init(void) {
 #endif
 #endif
 #if TOUCH_BUS == PANEL_BUS_SPI
+#if PANEL_IS_SW_SPI(TOUCH_SPI_HOST)
+    esp_lcd_panel_io_swspi_config_t touch_spi_cfg;
+    memset(&touch_spi_cfg,0,sizeof(touch_spi_cfg));
+    touch_spi_cfg.bus = panel_sw_spi_bus(TOUCH_SPI_HOST);
+#ifdef TOUCH_PIN_NUM_CS
+    touch_spi_cfg.line_config.cs_gpio_num = TOUCH_PIN_NUM_CS;
+#else
+    touch_spi_cfg.line_config.cs_gpio_num = -1;
+#endif
+    touch_spi_cfg.lcd_cmd_bytes = (TOUCH_CMD_BITS+7)/8;
+    touch_spi_cfg.lcd_param_bytes = (TOUCH_PARAM_BITS+7)/8;
+#ifdef TOUCH_CLOCK_HZ
+    if(((uint32_t)(TOUCH_CLOCK_HZ))>PANEL_IO_SWSPI_CLK_MAX) {
+        ESP_LOGW(TAG,"TOUCH_CLOCK_HZ exceeds the software SPI maximum. Clamping.");
+        touch_spi_cfg.expect_clk_speed = PANEL_IO_SWSPI_CLK_MAX;
+    } else {
+        touch_spi_cfg.expect_clk_speed = (uint32_t)(TOUCH_CLOCK_HZ);
+    }
+#else
+    touch_spi_cfg.expect_clk_speed = PANEL_IO_SWSPI_CLK_MAX;
+#endif
+#ifdef TOUCH_SPI_MODE
+    touch_spi_cfg.spi_mode = TOUCH_SPI_MODE;
+#else
+    touch_spi_cfg.spi_mode = 0;
+#endif
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_swspi(&touch_spi_cfg, &touch_io_handle));
+#else
     esp_lcd_panel_io_spi_config_t touch_spi_cfg;
     memset(&touch_spi_cfg,0,sizeof(touch_spi_cfg));
+#ifdef TOUCH_PIN_NUM_CS
+    touch_spi_cfg.cs_gpio_num = TOUCH_PIN_NUM_CS;
+#else
+    touch_spi_cfg.cs_gpio_num = -1;
+#endif
+#ifdef TOUCH_PIN_NUM_DC
+    touch_spi_cfg.dc_gpio_num = TOUCH_PIN_NUM_DC;
+#else
+    touch_spi_cfg.dc_gpio_num = -1;
+#endif
     touch_spi_cfg.lcd_param_bits = TOUCH_PARAM_BITS;
     touch_spi_cfg.lcd_cmd_bits = TOUCH_CMD_BITS;
 #ifdef TOUCH_CLOCK_HZ
@@ -1016,6 +1096,7 @@ void panel_touch_init(void) {
     touch_spi_cfg.spi_mode = 0;
 #endif
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)TOUCH_SPI_HOST, &touch_spi_cfg, &touch_io_handle));
+#endif // PANEL_IS_SW_SPI(TOUCH_SPI_HOST)
 #endif
     ESP_ERROR_CHECK(TOUCH_INIT(touch_io_handle,&touch_cfg,&touch_handle));
 }
@@ -1095,7 +1176,11 @@ uint64_t panel_button_read_all(void) {
 #ifdef POWER
 void panel_power_init(void) {
 #if defined(POWER_BUS) && (POWER_BUS == PANEL_BUS_SPI)
+#if PANEL_IS_SW_SPI(POWER_SPI_HOST)
+    swspi_init();
+#else
     spi_init();
+#endif
 #endif
 #if defined(POWER_BUS) && (POWER_BUS == PANEL_BUS_I2C)
     i2c_init();
@@ -1262,10 +1347,14 @@ void panel_expander_init(void) {
         ESP_LOGW(TAG,"panel_expander_init() was already called");
         return; // already initialized
     }
-#if defined(EXPANDER_BUS) && (EXPANDER_BUS == EXPANDER_BUS_SPI)
+#if defined(EXPANDER_BUS) && (EXPANDER_BUS == PANEL_BUS_SPI)
+#if PANEL_IS_SW_SPI(EXPANDER_SPI_HOST)
+    swspi_init();
+#else
     spi_init();
 #endif
-#if defined(POWER_BUS) && (EXPANDER_BUS == EXPANDER_BUS_I2C)
+#endif
+#if defined(EXPANDER_BUS) && (EXPANDER_BUS == PANEL_BUS_I2C)
     i2c_init();
 #endif
     ESP_ERROR_CHECK(EXPANDER_INIT((i2c_port_num_t)EXPANDER_I2C_HOST,EXPANDER_I2C_ADDRESS,&expander_handle));

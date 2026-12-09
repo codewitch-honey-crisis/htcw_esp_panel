@@ -204,6 +204,17 @@
         <option value="SPI_3">
         <option value="SPI_4">
     </datalist>
+    <!-- devices that can also run on a software (bit-banged) SPI bus -->
+    <datalist id="spi_hosts_sw">
+        <option value="SPI_1">
+        <option value="SPI_2">
+        <option value="SPI_3">
+        <option value="SPI_4">
+        <option value="SW_SPI_1">
+        <option value="SW_SPI_2">
+        <option value="SW_SPI_3">
+        <option value="SW_SPI_4">
+    </datalist>
     <datalist id="i2c_hosts">
         <option value="I2C_1">
         <option value="I2C_2">
@@ -425,7 +436,7 @@
                         <span class="validation-indicator hidden"></span>
                     </div>
                     <div class="pin-field">
-                        <label for="LCD_PIN_NUM_DO3_SPI">QuadHD/Data 3 Pin</label>
+                        <label for="LCD_PIN_NUM_D03_SPI">QuadHD/Data 3 Pin</label>
                         <input type="text" id="LCD_PIN_NUM_D03_SPI" name="LCD_PIN_NUM_D03_SPI" placeholder="-1">
                         <span class="validation-indicator hidden"></span>
                     </div>
@@ -514,12 +525,12 @@
                 <h3>Pin Configuration</h3>
                 <div class="pin-grid">
                     <div class="pin-field">
-                        <label for="LCD_PIN_NUM_SDA">SDA Pin</label>
+                        <label for="LCD_PIN_NUM_SDA_I2C">SDA Pin</label>
                         <input type="text" id="LCD_PIN_NUM_SDA_I2C" name="LCD_PIN_NUM_SDA_I2C" placeholder="-1">
                         <span class="validation-indicator hidden"></span>
                     </div>
                     <div class="pin-field">
-                        <label for="LCD_PIN_NUM_SCL">SCL Pin</label>
+                        <label for="LCD_PIN_NUM_SCL_I2C">SCL Pin</label>
                         <input type="text" id="LCD_PIN_NUM_SCL_I2C" name="LCD_PIN_NUM_SCL_I2C" placeholder="-1">
                         <span class="validation-indicator hidden"></span>
                     </div>
@@ -711,7 +722,7 @@
                     </div>
                     <div class="field">
                         <label for="LCD_HSYNC_BACK_PORCH_RGB">HSYNC Back Porch</label>
-                        <input type="text" id="LCD_HSYNC_BACK_PORCH_RGB" name="LCD_RGB_HSYNC_BACK_PORCH_RGB"
+                        <input type="text" id="LCD_HSYNC_BACK_PORCH_RGB" name="LCD_HSYNC_BACK_PORCH_RGB"
                             placeholder="e.g.: 40">
                         <span class="validation-indicator hidden"></span>
                     </div>
@@ -844,7 +855,7 @@
                         <span class="validation-indicator hidden"></span>
                     </div>
                     <div class="pin-field">
-                        <label for="LCD_PIN_NUM_CLK">Clock Pin</label>
+                        <label for="LCD_PIN_NUM_CLK_RGB">Clock Pin</label>
                         <input type="text" id="LCD_PIN_NUM_CLK_RGB" name="LCD_PIN_NUM_CLK_RGB" placeholder="-1">
                         <span class="validation-indicator hidden"></span>
                     </div>
@@ -919,7 +930,7 @@
                     </div>
                     <div class="field">
                         <label for="LCD_HSYNC_BACK_PORCH_MIPI">HSYNC Back Porch</label>
-                        <input type="text" id="LCD_HSYNC_BACK_PORCH_MIPI" name="LCD_MIPI_HSYNC_BACK_PORCH_MIPI"
+                        <input type="text" id="LCD_HSYNC_BACK_PORCH_MIPI" name="LCD_HSYNC_BACK_PORCH_MIPI"
                             placeholder="e.g.: 40">
                         <span class="validation-indicator hidden"></span>
                     </div>
@@ -1067,12 +1078,13 @@
                 <div class="field-group">
                     <div class="field">
                         <label for="TOUCH_SPI_HOST">SPI Host</label>
-                        <input type="text" id="TOUCH_SPI_HOST" name="TOUCH_SPI_HOST" placeholder="e.g.: SPI_3" list="spi_hosts">
+                        <input type="text" id="TOUCH_SPI_HOST" name="TOUCH_SPI_HOST" placeholder="e.g.: SPI_3 or SW_SPI_1" list="spi_hosts_sw" title="SW_SPI_1 through SW_SPI_4 are software (bit-banged) buses: CLK, MOSI and MISO only, up to 2 MHz">
                         <span class="validation-indicator hidden"></span>
                     </div>
                     <div class="field">
                         <label for="TOUCH_CLOCK_HZ_SPI">Clock (MHz)</label>
-                        <input type="text" id="TOUCH_CLOCK_HZ_SPI" name="TOUCH_CLOCK_HZ" placeholder="e.g.: 20">
+                        <input type="text" id="TOUCH_CLOCK_HZ_SPI" name="TOUCH_CLOCK_HZ_SPI" placeholder="e.g.: 20 (max 2 on SW_SPI)">
+                        <span class="validation-indicator hidden"></span>
                     </div>
                     <div class="field">
                         <label for="TOUCH_CMD_BITS_SPI">Command Bits</label>
@@ -1102,7 +1114,7 @@
                         <span class="validation-indicator hidden"></span>
                     </div>
                     <div class="pin-field">
-                        <label for="TOUCH_PIN_NUM_DO3_SPI">QuadHD/Data 3 Pin</label>
+                        <label for="TOUCH_PIN_NUM_D03_SPI">QuadHD/Data 3 Pin</label>
                         <input type="text" id="TOUCH_PIN_NUM_D03_SPI" name="TOUCH_PIN_NUM_D03_SPI" placeholder="-1">
                         <span class="validation-indicator hidden"></span>
                     </div>
@@ -1237,12 +1249,13 @@
                     <div class="field-group">
                         <div class="field">
                             <label for="POWER_SPI_HOST">SPI Host</label>
-                            <input type="text" id="POWER_SPI_HOST" name="POWER_SPI_HOST" placeholder="e.g.: SPI_3" list="spi_hosts">
+                            <input type="text" id="POWER_SPI_HOST" name="POWER_SPI_HOST" placeholder="e.g.: SPI_3 or SW_SPI_1" list="spi_hosts_sw" title="SW_SPI_1 through SW_SPI_4 are software (bit-banged) buses: CLK, MOSI and MISO only, up to 2 MHz">
                             <span class="validation-indicator hidden"></span>
                         </div>
                         <div class="field">
                             <label for="POWER_CLOCK_HZ_SPI">Clock (MHz)</label>
-                            <input type="text" id="POWER_CLOCK_HZ_SPI" name="POWER_CLOCK_HZ" placeholder="e.g.: 20">
+                            <input type="text" id="POWER_CLOCK_HZ_SPI" name="POWER_CLOCK_HZ_SPI" placeholder="e.g.: 20 (max 2 on SW_SPI)">
+                        <span class="validation-indicator hidden"></span>
                         </div>
                     </div>
 
@@ -1264,7 +1277,7 @@
                             <span class="validation-indicator hidden"></span>
                         </div>
                         <div class="pin-field">
-                            <label for="POWER_PIN_NUM_DO3_SPI">QuadHD/Data 3 Pin</label>
+                            <label for="POWER_PIN_NUM_D03_SPI">QuadHD/Data 3 Pin</label>
                             <input type="text" id="POWER_PIN_NUM_D03_SPI" name="POWER_PIN_NUM_D03_SPI" placeholder="-1">
                             <span class="validation-indicator hidden"></span>
                         </div>
@@ -1311,7 +1324,7 @@
                             <span class="validation-indicator hidden"></span>
                         </div>
                         <div class="field">
-                            <label for="POWER_I2C_ADDRESS">I2C Address</label>
+                            <label for="POWER_I2C_ADDRESS_I2C">I2C Address</label>
                             <input type="text" id="POWER_I2C_ADDRESS_I2C" name="POWER_I2C_ADDRESS_I2C" placeholder="e.g.: 0x34">
                             <span class="validation-indicator hidden"></span>
                         </div>
@@ -1545,7 +1558,7 @@
         </div>
         <div class="section">
             <h2>Generated Code</h2>
-            <a href="#" onclick="navigator.clipboard.writeText(document.getElementById('generated_code').innerHTML)">Copy to Clipboard</a><br>
+            <a href="#" onclick="navigator.clipboard.writeText(document.getElementById('generated_code').value); return false;">Copy to Clipboard</a><br>
             <textarea id="generated_code" rows="20" cols="80" name="generated_code"></textarea>
         </div>
     </form>
@@ -1570,63 +1583,22 @@
                 }
             }
             const device_by_host = new Map();
-            if(config.lcd_bus_type!==undefined && config.lcd_bus_type!=="") {
-                const bt = config.lcd_bus_type.toUpperCase();
-                const host = config["LCD_"+bt+"_HOST"];
-                if(!device_by_host.has(host+"_"+bt)) {
-                    const newVal = [];
-                    newVal.push("LCD");
-                    device_by_host.set(host+"_"+bt,newVal);
-                } else {
-                    const newVal = [...device_by_host.get(host)];
-                    newVal.push("LCD");
-                    device_by_host.set(host+"_"+bt,newVal);
-                }
-            }
-            if(config.touch_bus_type!==undefined&&config.touch_bus_type!="") {
-                const bt = config.touch_bus_type.toUpperCase();
-                const host = config["TOUCH_"+bt+"_HOST"];
-                if(!device_by_host.has(host+"_"+bt)) {
-                    const newVal = [];
-                    newVal.push("TOUCH");
-                    device_by_host.set(host+"_"+bt,newVal);
-                } else {
-                    const newVal = [...device_by_host.get(host+"_"+bt)];
-                    newVal.push("TOUCH");
-                    device_by_host.set(host+"_"+bt,newVal);
-                }
-            }
-            if(config.power_bus_type!==undefined&&config.power_bus_type!=="") {
-                const bt = config.power_bus_type.toUpperCase();
-                const host = config["POWER_"+bt+"_HOST"];
-                if(!device_by_host.has(host+"_"+bt)) {
-                    const newVal = [];
-                    newVal.push("POWER");
-                    device_by_host.set(host+"_"+bt,newVal);
-                } else {
-                    const newVal = [...device_by_host.get(host+"_"+bt)];
-                    newVal.push("POWER");
-                    device_by_host.set(host+"_"+bt,newVal);
-                }
-            }
-            if(config.sd_bus_type!==undefined&&config.sd_bus_type!=="") {
-                const bt = config.sd_bus_type.toUpperCase();
-                const host = config["SD_"+bt+"_HOST"];
-                if(!device_by_host.has(host+"_"+bt)) {
-                    const newVal = [];
-                    newVal.push("SD");
-                    device_by_host.set(host+"_"+bt,newVal);
-                } else {
-                    const newVal = [...device_by_host.get(host+"_"+bt)];
-                    newVal.push("SD");
-                    device_by_host.set(host+"_"+bt,newVal);
+            for(const dev of ["lcd","touch","power","sd"]) {
+                const busType = config[dev+"_bus_type"];
+                if(busType!==undefined && busType!=="") {
+                    const bt = busType.toUpperCase();
+                    const host = config[dev.toUpperCase()+"_"+bt+"_HOST"];
+                    const hostKey = host+"_"+bt;
+                    const list = device_by_host.has(hostKey)?[...device_by_host.get(hostKey)]:[];
+                    list.push(dev.toUpperCase());
+                    device_by_host.set(hostKey,list);
                 }
             }
             config["device_by_host"] = device_by_host;
             if(validateConfig(config)) {
                 generateConfig(config);
             } else {
-                document.getElementById("generated_code").innerHTML="";
+                document.getElementById("generated_code").value="";
             }
         }
         for (let el of document.getElementsByClassName('field')) {
@@ -1832,7 +1804,6 @@
             const prefix = device.toUpperCase()+"_";
             const nonPrefix = prefix + "PIN_NUM_";
             for (const [key, value] of Object.entries(config)) {
-                console.log(key);
                 if(key===prefix+"MOUNT_POINT" && !isFieldHidden(key)) {
                     lines.push(`#define ${key} "${value}"`);
                 } else if(!key.endsWith("_INCLUDES")) {
@@ -1902,7 +1873,7 @@
             return val;
         }
         function isPinDefault(pinVal) {
-            let res = getValOrDef(pin,"-1").trim();
+            let res = getValOrDef(pinVal,"-1").trim();
             if(res.length==0) return true;
             if(res=="-1") return true;
             return false;
@@ -1910,6 +1881,7 @@
         }
         function isFieldHidden(key) {
             const elem = document.getElementById(key);
+            if(elem===null || elem===undefined) return true;
             return elem.offsetParent === null;
         }
         function getPinBusType(pin) {
@@ -1986,7 +1958,48 @@
             }
             const noConflicts = validateConflicts(config,validators);
             const hasRequired = validateRequired(config,validators);
-            return noConflicts && hasRequired;
+            const swSpiOk = validateSoftwareSpi(config,validators);
+            return noConflicts && hasRequired && swSpiOk;
+        }
+        function isSoftwareSpiHost(host) {
+            return host!==undefined && host!==null && /^SW_SPI_[1-4]$/.test(host.trim());
+        }
+        function showError(validators,key,message) {
+            const ind = validators.get(key);
+            if(ind!==undefined && ind!==null && ind.classList.contains("hidden")) {
+                ind.classList.remove("hidden");
+                ind.innerHTML = message;
+            }
+        }
+        // Software (bit-banged) SPI buses: SW_SPI_1 through SW_SPI_4.
+        // Only TOUCH and POWER may use them, with CLK/MOSI/MISO only, at up to 2 MHz.
+        function validateSoftwareSpi(config,validators) {
+            let result = true;
+            for(const dev of ["LCD","TOUCH","POWER","SD"]) {
+                const hostKey = dev+"_SPI_HOST";
+                if(isFieldHidden(hostKey)) continue;
+                const host = getValueForKey(hostKey);
+                if(!isSoftwareSpiHost(host)) continue;
+                if(dev==="LCD" || dev==="SD") {
+                    showError(validators,hostKey,"Software SPI is not supported for "+dev);
+                    result = false;
+                    continue;
+                }
+                for(const n of ["D02","D03","D04","D05","D06","D07"]) {
+                    const pinKey = `${dev}_PIN_NUM_${n}_SPI`;
+                    const v = getValOrDef(getValueForKey(pinKey),"-1");
+                    if(v!=="-1") {
+                        showError(validators,pinKey,"Not available on software SPI");
+                        result = false;
+                    }
+                }
+                const clk = getValueForKey(dev+"_CLOCK_HZ_SPI");
+                if(clk!==undefined && !isNaN(parseFloat(clk)) && parseFloat(clk)>2) {
+                    showError(validators,dev+"_CLOCK_HZ_SPI","Software SPI max is 2 MHz");
+                    result = false;
+                }
+            }
+            return result;
         }
         function validateRequired(config,validators) {
             let result = true;
@@ -1994,7 +2007,7 @@
                 if(!isFieldHidden(key)) {
                     if(key==="LCD_HRES" || key=="LCD_VRES") {
                         const v = getValueForKey(key);
-                        if(v===undefined || v===0) {
+                        if(v===undefined || v==="0") {
                             if(value.classList.contains("hidden")) {
                                 value.classList.remove("hidden");
                                 value.innerHTML="Required field";   
@@ -2034,7 +2047,7 @@
                     }
                     if(key==="TOUCH_INCLUDES" || key==="POWER_INCLUDES") {
                         const v = getValueForKey(key);
-                        if(v===undefined || v===0) {
+                        if(v===undefined) {
                             if(value.classList.contains("hidden")) {
                                 value.classList.remove("hidden");
                                 value.innerHTML="Required field";   
@@ -2102,6 +2115,7 @@
                                         value.classList.remove("hidden");
                                         value.innerHTML="Required field";   
                                     }
+                                    result = false;
                                 }
                             }
                         }
@@ -2113,6 +2127,7 @@
                                     value.classList.remove("hidden");
                                     value.innerHTML="Required field";   
                                 }
+                                result = false;
                             }
                         }
                     }
@@ -2298,7 +2313,7 @@
                                                         found = true; // LCD/POWER doesn't need these
                                                     }
                                                 } else if (devType=="TOUCH") {
-                                                    if(name=="D00" || name=="D02" || name==="D03" || name=="D04" || name==="D05" || name=="D06" || name==="D07") {
+                                                    if(name=="D02" || name==="D03" || name=="D04" || name==="D05" || name=="D06" || name==="D07") {
                                                         found = true; // TOUCH doesn't need these
                                                     }
                                                 } else if (devType=="SD") {
@@ -2312,8 +2327,8 @@
                                                 if(value.classList.contains("hidden")) {
                                                     value.classList.remove("hidden");
                                                     value.innerHTML="Required Field";   
-                                                    result = false;
                                                 }
+                                                result = false;
                                             }
                                         }
                                     }
@@ -2350,7 +2365,7 @@
                                 if(!key.endsWith("_CS_"+bt)) {
                                     if(getPinName(key)===getPinName(conflict)) {
                                         if(getFieldDeviceType(key)!==getFieldDeviceType(conflict)) {
-                                            if(bt===getPinBusType(conflict)) {        
+                                            if(bt===getPinBusType(conflict) && getFieldHost(key)===getFieldHost(conflict)) {        
                                                 ok=true;
                                             }
                                         }
@@ -2562,7 +2577,7 @@
             }
 
             lines.push("#endif // CUSTOM_PANEL_H");
-            code.innerHTML = lines.join("\n");
+            code.value = lines.join("\n");
         }
     </script>
 </body>

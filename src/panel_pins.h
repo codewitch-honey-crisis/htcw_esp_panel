@@ -19,6 +19,16 @@
     #define PANEL_USE_SPI
 #endif
 
+// Include the software SPI panel IO if any device uses a SW_SPI_x host
+#if (defined(LCD_SPI_HOST) && PANEL_IS_SW_SPI(LCD_SPI_HOST)) || \
+    (defined(TOUCH_SPI_HOST) && PANEL_IS_SW_SPI(TOUCH_SPI_HOST)) || \
+    (defined(POWER_SPI_HOST) && PANEL_IS_SW_SPI(POWER_SPI_HOST)) || \
+    (defined(SD_SPI_HOST) && PANEL_IS_SW_SPI(SD_SPI_HOST)) || \
+    (defined(EXPANDER_SPI_HOST) && PANEL_IS_SW_SPI(EXPANDER_SPI_HOST))
+    #include "esp_lcd_panel_io_swspi.h"
+    #define PANEL_USE_SWSPI
+#endif
+
 // Include I2C headers if any device uses I2C
 #if defined(LCD_I2C_HOST) || defined(TOUCH_I2C_HOST) || defined(POWER_I2C_HOST) || defined(EXPANDER_I2C_HOST)
     #ifdef LEGACY_I2C
@@ -2830,6 +2840,62 @@
     #error "SD_PIN_NUM_CS and EXPANDER_PIN_NUM_CS both use GPIO " ##SD_PIN_NUM_CS " - CS pins must be unique"
 #endif
 // ============================================================================
+// SOFTWARE SPI CHECKS
+// ============================================================================
+// Pin conflicts and bus sharing for SW_SPI_x hosts are handled by the same
+// SPI checks above, since a SW_SPI_x host is just another host value.
+
+
+#if defined(LCD_SPI_HOST) && PANEL_IS_SW_SPI(LCD_SPI_HOST)
+    #error "LCD cannot be placed on a software SPI bus (SW_SPI_x). Use a hardware SPI host."
+#endif
+
+#if defined(TOUCH_SPI_HOST) && PANEL_IS_SW_SPI(TOUCH_SPI_HOST)
+    #if !defined(TOUCH_PIN_NUM_CLK) || (TOUCH_PIN_NUM_CLK == -1)
+        #error "TOUCH is on a software SPI bus but has no CLK pin"
+    #endif
+    #if (defined(TOUCH_PIN_NUM_D02) && (TOUCH_PIN_NUM_D02 != -1)) || \
+        (defined(TOUCH_PIN_NUM_D03) && (TOUCH_PIN_NUM_D03 != -1)) || \
+        (defined(TOUCH_PIN_NUM_D04) && (TOUCH_PIN_NUM_D04 != -1)) || \
+        (defined(TOUCH_PIN_NUM_D05) && (TOUCH_PIN_NUM_D05 != -1)) || \
+        (defined(TOUCH_PIN_NUM_D06) && (TOUCH_PIN_NUM_D06 != -1)) || \
+        (defined(TOUCH_PIN_NUM_D07) && (TOUCH_PIN_NUM_D07 != -1))
+        #error "TOUCH is on a software SPI bus, which only supports CLK, MOSI and MISO (no quad/octal data pins)"
+    #endif
+#endif
+
+#if defined(POWER_SPI_HOST) && PANEL_IS_SW_SPI(POWER_SPI_HOST)
+    #if !defined(POWER_PIN_NUM_CLK) || (POWER_PIN_NUM_CLK == -1)
+        #error "POWER is on a software SPI bus but has no CLK pin"
+    #endif
+    #if (defined(POWER_PIN_NUM_D02) && (POWER_PIN_NUM_D02 != -1)) || \
+        (defined(POWER_PIN_NUM_D03) && (POWER_PIN_NUM_D03 != -1)) || \
+        (defined(POWER_PIN_NUM_D04) && (POWER_PIN_NUM_D04 != -1)) || \
+        (defined(POWER_PIN_NUM_D05) && (POWER_PIN_NUM_D05 != -1)) || \
+        (defined(POWER_PIN_NUM_D06) && (POWER_PIN_NUM_D06 != -1)) || \
+        (defined(POWER_PIN_NUM_D07) && (POWER_PIN_NUM_D07 != -1))
+        #error "POWER is on a software SPI bus, which only supports CLK, MOSI and MISO (no quad/octal data pins)"
+    #endif
+#endif
+
+#if defined(SD_SPI_HOST) && PANEL_IS_SW_SPI(SD_SPI_HOST)
+    #error "SD cannot be placed on a software SPI bus (SW_SPI_x). Use a hardware SPI host."
+#endif
+
+#if defined(EXPANDER_SPI_HOST) && PANEL_IS_SW_SPI(EXPANDER_SPI_HOST)
+    #if !defined(EXPANDER_PIN_NUM_CLK) || (EXPANDER_PIN_NUM_CLK == -1)
+        #error "EXPANDER is on a software SPI bus but has no CLK pin"
+    #endif
+    #if (defined(EXPANDER_PIN_NUM_D02) && (EXPANDER_PIN_NUM_D02 != -1)) || \
+        (defined(EXPANDER_PIN_NUM_D03) && (EXPANDER_PIN_NUM_D03 != -1)) || \
+        (defined(EXPANDER_PIN_NUM_D04) && (EXPANDER_PIN_NUM_D04 != -1)) || \
+        (defined(EXPANDER_PIN_NUM_D05) && (EXPANDER_PIN_NUM_D05 != -1)) || \
+        (defined(EXPANDER_PIN_NUM_D06) && (EXPANDER_PIN_NUM_D06 != -1)) || \
+        (defined(EXPANDER_PIN_NUM_D07) && (EXPANDER_PIN_NUM_D07 != -1))
+        #error "EXPANDER is on a software SPI bus, which only supports CLK, MOSI and MISO (no quad/octal data pins)"
+    #endif
+#endif
+// ============================================================================
 // HOST-LEVEL PIN CONSOLIDATION
 // ============================================================================
 // Create host-specific defines from device pins
@@ -4498,5 +4564,321 @@
 #endif // I2C_2
 
 #endif // PANEL_USE_I2C
+
+#ifdef PANEL_USE_SWSPI
+
+// ------------- SW_SPI_1 consolidation -------------
+#if (defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_1)) || (defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_1)) || (defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_1))
+    #define SW_SPI_1_HOST_USED
+
+    // Consolidate CLK for SW_SPI_1
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_1) && defined(TOUCH_PIN_NUM_CLK) && (TOUCH_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_1_PIN_NUM_CLK
+            #define SW_SPI_1_PIN_NUM_CLK TOUCH_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_1) && defined(POWER_PIN_NUM_CLK) && (POWER_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_1_PIN_NUM_CLK
+            #define SW_SPI_1_PIN_NUM_CLK POWER_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_1) && defined(EXPANDER_PIN_NUM_CLK) && (EXPANDER_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_1_PIN_NUM_CLK
+            #define SW_SPI_1_PIN_NUM_CLK EXPANDER_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #ifndef SW_SPI_1_PIN_NUM_CLK
+        #define SW_SPI_1_PIN_NUM_CLK -1
+    #endif
+
+    // Consolidate D00 for SW_SPI_1
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_1) && defined(TOUCH_PIN_NUM_D00) && (TOUCH_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_1_PIN_NUM_D00
+            #define SW_SPI_1_PIN_NUM_D00 TOUCH_PIN_NUM_D00
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_1) && defined(POWER_PIN_NUM_D00) && (POWER_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_1_PIN_NUM_D00
+            #define SW_SPI_1_PIN_NUM_D00 POWER_PIN_NUM_D00
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_1) && defined(EXPANDER_PIN_NUM_D00) && (EXPANDER_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_1_PIN_NUM_D00
+            #define SW_SPI_1_PIN_NUM_D00 EXPANDER_PIN_NUM_D00
+        #endif
+    #endif
+
+    #ifndef SW_SPI_1_PIN_NUM_D00
+        #define SW_SPI_1_PIN_NUM_D00 -1
+    #endif
+
+    // Consolidate D01 for SW_SPI_1
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_1) && defined(TOUCH_PIN_NUM_D01) && (TOUCH_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_1_PIN_NUM_D01
+            #define SW_SPI_1_PIN_NUM_D01 TOUCH_PIN_NUM_D01
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_1) && defined(POWER_PIN_NUM_D01) && (POWER_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_1_PIN_NUM_D01
+            #define SW_SPI_1_PIN_NUM_D01 POWER_PIN_NUM_D01
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_1) && defined(EXPANDER_PIN_NUM_D01) && (EXPANDER_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_1_PIN_NUM_D01
+            #define SW_SPI_1_PIN_NUM_D01 EXPANDER_PIN_NUM_D01
+        #endif
+    #endif
+
+    #ifndef SW_SPI_1_PIN_NUM_D01
+        #define SW_SPI_1_PIN_NUM_D01 -1
+    #endif
+
+#endif // SW_SPI_1
+
+// ------------- SW_SPI_2 consolidation -------------
+#if (defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_2)) || (defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_2)) || (defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_2))
+    #define SW_SPI_2_HOST_USED
+
+    // Consolidate CLK for SW_SPI_2
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_2) && defined(TOUCH_PIN_NUM_CLK) && (TOUCH_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_2_PIN_NUM_CLK
+            #define SW_SPI_2_PIN_NUM_CLK TOUCH_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_2) && defined(POWER_PIN_NUM_CLK) && (POWER_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_2_PIN_NUM_CLK
+            #define SW_SPI_2_PIN_NUM_CLK POWER_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_2) && defined(EXPANDER_PIN_NUM_CLK) && (EXPANDER_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_2_PIN_NUM_CLK
+            #define SW_SPI_2_PIN_NUM_CLK EXPANDER_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #ifndef SW_SPI_2_PIN_NUM_CLK
+        #define SW_SPI_2_PIN_NUM_CLK -1
+    #endif
+
+    // Consolidate D00 for SW_SPI_2
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_2) && defined(TOUCH_PIN_NUM_D00) && (TOUCH_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_2_PIN_NUM_D00
+            #define SW_SPI_2_PIN_NUM_D00 TOUCH_PIN_NUM_D00
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_2) && defined(POWER_PIN_NUM_D00) && (POWER_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_2_PIN_NUM_D00
+            #define SW_SPI_2_PIN_NUM_D00 POWER_PIN_NUM_D00
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_2) && defined(EXPANDER_PIN_NUM_D00) && (EXPANDER_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_2_PIN_NUM_D00
+            #define SW_SPI_2_PIN_NUM_D00 EXPANDER_PIN_NUM_D00
+        #endif
+    #endif
+
+    #ifndef SW_SPI_2_PIN_NUM_D00
+        #define SW_SPI_2_PIN_NUM_D00 -1
+    #endif
+
+    // Consolidate D01 for SW_SPI_2
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_2) && defined(TOUCH_PIN_NUM_D01) && (TOUCH_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_2_PIN_NUM_D01
+            #define SW_SPI_2_PIN_NUM_D01 TOUCH_PIN_NUM_D01
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_2) && defined(POWER_PIN_NUM_D01) && (POWER_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_2_PIN_NUM_D01
+            #define SW_SPI_2_PIN_NUM_D01 POWER_PIN_NUM_D01
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_2) && defined(EXPANDER_PIN_NUM_D01) && (EXPANDER_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_2_PIN_NUM_D01
+            #define SW_SPI_2_PIN_NUM_D01 EXPANDER_PIN_NUM_D01
+        #endif
+    #endif
+
+    #ifndef SW_SPI_2_PIN_NUM_D01
+        #define SW_SPI_2_PIN_NUM_D01 -1
+    #endif
+
+#endif // SW_SPI_2
+
+// ------------- SW_SPI_3 consolidation -------------
+#if (defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_3)) || (defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_3)) || (defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_3))
+    #define SW_SPI_3_HOST_USED
+
+    // Consolidate CLK for SW_SPI_3
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_3) && defined(TOUCH_PIN_NUM_CLK) && (TOUCH_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_3_PIN_NUM_CLK
+            #define SW_SPI_3_PIN_NUM_CLK TOUCH_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_3) && defined(POWER_PIN_NUM_CLK) && (POWER_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_3_PIN_NUM_CLK
+            #define SW_SPI_3_PIN_NUM_CLK POWER_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_3) && defined(EXPANDER_PIN_NUM_CLK) && (EXPANDER_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_3_PIN_NUM_CLK
+            #define SW_SPI_3_PIN_NUM_CLK EXPANDER_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #ifndef SW_SPI_3_PIN_NUM_CLK
+        #define SW_SPI_3_PIN_NUM_CLK -1
+    #endif
+
+    // Consolidate D00 for SW_SPI_3
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_3) && defined(TOUCH_PIN_NUM_D00) && (TOUCH_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_3_PIN_NUM_D00
+            #define SW_SPI_3_PIN_NUM_D00 TOUCH_PIN_NUM_D00
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_3) && defined(POWER_PIN_NUM_D00) && (POWER_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_3_PIN_NUM_D00
+            #define SW_SPI_3_PIN_NUM_D00 POWER_PIN_NUM_D00
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_3) && defined(EXPANDER_PIN_NUM_D00) && (EXPANDER_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_3_PIN_NUM_D00
+            #define SW_SPI_3_PIN_NUM_D00 EXPANDER_PIN_NUM_D00
+        #endif
+    #endif
+
+    #ifndef SW_SPI_3_PIN_NUM_D00
+        #define SW_SPI_3_PIN_NUM_D00 -1
+    #endif
+
+    // Consolidate D01 for SW_SPI_3
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_3) && defined(TOUCH_PIN_NUM_D01) && (TOUCH_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_3_PIN_NUM_D01
+            #define SW_SPI_3_PIN_NUM_D01 TOUCH_PIN_NUM_D01
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_3) && defined(POWER_PIN_NUM_D01) && (POWER_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_3_PIN_NUM_D01
+            #define SW_SPI_3_PIN_NUM_D01 POWER_PIN_NUM_D01
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_3) && defined(EXPANDER_PIN_NUM_D01) && (EXPANDER_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_3_PIN_NUM_D01
+            #define SW_SPI_3_PIN_NUM_D01 EXPANDER_PIN_NUM_D01
+        #endif
+    #endif
+
+    #ifndef SW_SPI_3_PIN_NUM_D01
+        #define SW_SPI_3_PIN_NUM_D01 -1
+    #endif
+
+#endif // SW_SPI_3
+
+// ------------- SW_SPI_4 consolidation -------------
+#if (defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_4)) || (defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_4)) || (defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_4))
+    #define SW_SPI_4_HOST_USED
+
+    // Consolidate CLK for SW_SPI_4
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_4) && defined(TOUCH_PIN_NUM_CLK) && (TOUCH_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_4_PIN_NUM_CLK
+            #define SW_SPI_4_PIN_NUM_CLK TOUCH_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_4) && defined(POWER_PIN_NUM_CLK) && (POWER_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_4_PIN_NUM_CLK
+            #define SW_SPI_4_PIN_NUM_CLK POWER_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_4) && defined(EXPANDER_PIN_NUM_CLK) && (EXPANDER_PIN_NUM_CLK != -1)
+        #ifndef SW_SPI_4_PIN_NUM_CLK
+            #define SW_SPI_4_PIN_NUM_CLK EXPANDER_PIN_NUM_CLK
+        #endif
+    #endif
+
+    #ifndef SW_SPI_4_PIN_NUM_CLK
+        #define SW_SPI_4_PIN_NUM_CLK -1
+    #endif
+
+    // Consolidate D00 for SW_SPI_4
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_4) && defined(TOUCH_PIN_NUM_D00) && (TOUCH_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_4_PIN_NUM_D00
+            #define SW_SPI_4_PIN_NUM_D00 TOUCH_PIN_NUM_D00
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_4) && defined(POWER_PIN_NUM_D00) && (POWER_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_4_PIN_NUM_D00
+            #define SW_SPI_4_PIN_NUM_D00 POWER_PIN_NUM_D00
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_4) && defined(EXPANDER_PIN_NUM_D00) && (EXPANDER_PIN_NUM_D00 != -1)
+        #ifndef SW_SPI_4_PIN_NUM_D00
+            #define SW_SPI_4_PIN_NUM_D00 EXPANDER_PIN_NUM_D00
+        #endif
+    #endif
+
+    #ifndef SW_SPI_4_PIN_NUM_D00
+        #define SW_SPI_4_PIN_NUM_D00 -1
+    #endif
+
+    // Consolidate D01 for SW_SPI_4
+
+    #if defined(TOUCH_SPI_HOST) && (TOUCH_SPI_HOST == SW_SPI_4) && defined(TOUCH_PIN_NUM_D01) && (TOUCH_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_4_PIN_NUM_D01
+            #define SW_SPI_4_PIN_NUM_D01 TOUCH_PIN_NUM_D01
+        #endif
+    #endif
+
+    #if defined(POWER_SPI_HOST) && (POWER_SPI_HOST == SW_SPI_4) && defined(POWER_PIN_NUM_D01) && (POWER_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_4_PIN_NUM_D01
+            #define SW_SPI_4_PIN_NUM_D01 POWER_PIN_NUM_D01
+        #endif
+    #endif
+
+    #if defined(EXPANDER_SPI_HOST) && (EXPANDER_SPI_HOST == SW_SPI_4) && defined(EXPANDER_PIN_NUM_D01) && (EXPANDER_PIN_NUM_D01 != -1)
+        #ifndef SW_SPI_4_PIN_NUM_D01
+            #define SW_SPI_4_PIN_NUM_D01 EXPANDER_PIN_NUM_D01
+        #endif
+    #endif
+
+    #ifndef SW_SPI_4_PIN_NUM_D01
+        #define SW_SPI_4_PIN_NUM_D01 -1
+    #endif
+
+#endif // SW_SPI_4
+
+#endif // PANEL_USE_SWSPI
 
 #endif // PANEL_PINS_H

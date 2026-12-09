@@ -1,0 +1,66 @@
+name: Publish
+
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write   # lets the release step create a GitHub release
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Fail fast (before publishing anywhere) if the tag doesn't match the
+      # manifest versions. A leading "v" on the tag is allowed (v1.2.3 == 1.2.3).
+      - name: Check tag matches manifest versions
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pio_ver=$(python3 -c 'import json; print(json.load(open("library.json"))["version"])')
+          idf_ver=$(sed -n 's/^version:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' idf_component.yml)
+          echo "tag=$tag library.json=$pio_ver idf_component.yml=$idf_ver"
+          if [ "$tag" != "$pio_ver" ] || [ "$tag" != "$idf_ver" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match library.json ($pio_ver) and idf_component.yml ($idf_ver)"
+            exit 1
+          fi
+
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: ${{ runner.os }}-pio-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-pio-
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      # Pack outside the checkout so the tarball isn't swept into the ESP component upload
+      - name: Build package
+        run: pio package pack -o "$RUNNER_TEMP"
+
+      - name: Publish to PlatformIO
+        env:
+          PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
+        run: pio package publish --owner codewitch-honey-crisis --non-interactive "$RUNNER_TEMP"/*.tar.gz
+
+      - name: Upload to ESP Component Registry
+        # This action publishes no floating "v2" tag, only full versions.
+        uses: espressif/upload-components-ci-action@v2.2.1
+        with:
+          components: "htcw_esp_panel:."
+          namespace: "codewitch-honey-crisis"
+          api_token: ${{ secrets.IDF_COMPONENT_API_TOKEN }}
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ runner.temp }}/*.tar.gz
