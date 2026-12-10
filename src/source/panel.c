@@ -8,6 +8,8 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #ifdef LCD_BCKL_PWM_CHANNEL
 #include "driver/ledc.h"
 #endif
@@ -61,7 +63,81 @@ static void* draw_buffer2 = NULL;
 static volatile int lcd_flushing = 0;
 #endif
 #if LCD_VSYNC > 0
-static volatile bool vsync_count = 0;
+static volatile size_t vsync_count = 0;
+#endif
+#ifdef LCD_ROTATION
+// Orientation flags as passed to esp_lcd_panel_swap_xy()/esp_lcd_panel_mirror()
+typedef struct { bool swap_xy; bool mirror_x; bool mirror_y; } panel_orient_t;
+static uint8_t lcd_rotation = 0;
+static panel_orient_t lcd_base_orient = {false, false, false};
+static int lcd_base_gap_x = 0, lcd_base_gap_y = 0;
+
+// Model (matches MADCTL controllers and TFT_eSPI's rotation tables): a logical address
+// is first exchanged (MV) and then mirrored along the controller's native RAM axes (MX/MY).
+// As a signed permutation matrix: P = M(mirror) * S(swap).
+static void panel_orient_to_matrix(panel_orient_t o, int m[2][2]) {
+    int sx = o.mirror_x ? -1 : 1, sy = o.mirror_y ? -1 : 1;
+    if (o.swap_xy) { m[0][0] = 0; m[0][1] = sx; m[1][0] = sy; m[1][1] = 0; }
+    else { m[0][0] = sx; m[0][1] = 0; m[1][0] = 0; m[1][1] = sy; }
+}
+// Computes the flags that show the image rotated by rotation*90 degrees clockwise
+// relative to the base (rotation 0) flags.
+static panel_orient_t panel_orient_rotate(panel_orient_t base, uint8_t rotation) {
+    // linear part of the map from rotated logical coords back to base logical coords
+    static const int rot[4][2][2] = {
+        {{1, 0}, {0, 1}},
+        {{0, -1}, {1, 0}},
+        {{-1, 0}, {0, -1}},
+        {{0, 1}, {-1, 0}}};
+    int b[2][2], a[2][2];
+    panel_orient_to_matrix(base, b);
+    const int(*r)[2] = rot[rotation & 3];
+    for (int i = 0; i < 2; ++i) {
+        for (int j = 0; j < 2; ++j) {
+            a[i][j] = b[i][0] * r[0][j] + b[i][1] * r[1][j];
+        }
+    }
+    panel_orient_t result;
+    result.swap_xy = (a[0][0] == 0);
+    if (result.swap_xy) { // A = M*S -> M = A*S
+        result.mirror_x = a[0][1] < 0;
+        result.mirror_y = a[1][0] < 0;
+    } else {
+        result.mirror_x = a[0][0] < 0;
+        result.mirror_y = a[1][1] < 0;
+    }
+    return result;
+}
+#if defined(LCD_RAM_HRES) && defined(LCD_RAM_VRES)
+// Converts the gap for one set of flags into the gap for another, given the panel's native
+// (unswapped) resolution and the controller's native RAM resolution
+static void panel_orient_gap(panel_orient_t from, int from_gap_x, int from_gap_y,
+                             panel_orient_t to, int* out_gap_x, int* out_gap_y,
+                             int hres, int vres, int ram_hres, int ram_vres) {
+    // first find where the visible window sits in controller RAM
+    int u0 = from.swap_xy ? from_gap_y : from_gap_x;
+    int v0 = from.swap_xy ? from_gap_x : from_gap_y;
+    int ox = from.mirror_x ? ram_hres - hres - u0 : u0;
+    int oy = from.mirror_y ? ram_vres - vres - v0 : v0;
+    // then express that in the new orientation
+    u0 = to.mirror_x ? ram_hres - hres - ox : ox;
+    v0 = to.mirror_y ? ram_vres - vres - oy : oy;
+    *out_gap_x = to.swap_xy ? v0 : u0;
+    *out_gap_y = to.swap_xy ? u0 : v0;
+}
+#endif
+#ifdef TOUCH_BUS
+// Maps a point in rotation 0 coordinates (width x height) into the given rotation
+static void panel_rotate_point(uint8_t rotation, int width, int height, int* x, int* y) {
+    int bx = *x, by = *y;
+    switch (rotation & 3) {
+        case 1: *x = by; *y = (width - 1) - bx; break;
+        case 2: *x = (width - 1) - bx; *y = (height - 1) - by; break;
+        case 3: *x = (height - 1) - by; *y = bx; break;
+        default: break;
+    }
+}
+#endif
 #endif
 
 #ifdef PANEL_USE_SPI
@@ -381,7 +457,7 @@ static const size_t lcd_framebuffers_size = 1;
 static void* lcd_framebuffers[1];
 #endif
 void* panel_lcd_framebuffer(size_t index) {
-    if(index>lcd_framebuffers_size) {
+    if(index>=lcd_framebuffers_size) {
         return NULL;
     }
     return lcd_framebuffers[index];
@@ -455,7 +531,7 @@ void panel_lcd_init(void) {
     i80_cfg.data_gpio_nums[5] = LCD_PIN_NUM_D05;
     i80_cfg.data_gpio_nums[6] = LCD_PIN_NUM_D06;
     i80_cfg.data_gpio_nums[7] = LCD_PIN_NUM_D07;
-    bus_config.bus_width = 8;
+    i80_cfg.bus_width = 8;
 #else
     i80_cfg.data_gpio_nums[0] = LCD_PIN_NUM_D00;
     i80_cfg.data_gpio_nums[1] = LCD_PIN_NUM_D01;
@@ -503,7 +579,7 @@ void panel_lcd_init(void) {
 #ifdef LCD_SWAP_COLOR_BYTES
     i80_io_cfg.flags.swap_color_bytes = LCD_SWAP_COLOR_BYTES;
 #else
-    io_config.flags.swap_color_bytes = false;
+    i80_io_cfg.flags.swap_color_bytes = false;
 #endif  // LCD_SWAP_COLOR_BYTES
 #ifdef LCD_CS_ON_LEVEL
     i80_io_cfg.flags.cs_active_high = !LCD_CS_ON_LEVEL;
@@ -850,6 +926,20 @@ void panel_lcd_init(void) {
 #endif
 #endif
     esp_lcd_panel_mirror(lcd_handle,mirror_x,mirror_y);
+#ifdef LCD_ROTATION
+    // the configured orientation is rotation 0
+    lcd_base_orient.swap_xy = false;
+#ifdef LCD_SWAP_XY
+#if LCD_SWAP_XY
+    lcd_base_orient.swap_xy = true;
+#endif
+#endif
+    lcd_base_orient.mirror_x = mirror_x;
+    lcd_base_orient.mirror_y = mirror_y;
+    lcd_base_gap_x = gap_x;
+    lcd_base_gap_y = gap_y;
+    lcd_rotation = 0;
+#endif
     
 #ifdef LCD_INVERT_COLOR
     ESP_ERROR_CHECK(esp_lcd_panel_invert_color(lcd_handle,LCD_INVERT_COLOR));
@@ -927,6 +1017,67 @@ void* panel_lcd_io_handle(void) {
 void* panel_lcd_handle(void) {
     return lcd_handle;
 }
+uint16_t panel_lcd_width(void) {
+#ifdef LCD_ROTATION
+    return (lcd_rotation & 1) ? LCD_HEIGHT : LCD_WIDTH;
+#else
+    return LCD_WIDTH;
+#endif
+}
+uint16_t panel_lcd_height(void) {
+#ifdef LCD_ROTATION
+    return (lcd_rotation & 1) ? LCD_WIDTH : LCD_HEIGHT;
+#else
+    return LCD_HEIGHT;
+#endif
+}
+#ifdef LCD_ROTATION
+static esp_err_t panel_lcd_apply_orient(panel_orient_t o, int gap_x, int gap_y) {
+    esp_err_t err = esp_lcd_panel_swap_xy(lcd_handle, o.swap_xy);
+    if (err != ESP_OK) return err;
+    err = esp_lcd_panel_mirror(lcd_handle, o.mirror_x, o.mirror_y);
+    if (err != ESP_OK) return err;
+    return esp_lcd_panel_set_gap(lcd_handle, gap_x, gap_y);
+}
+static void panel_lcd_orient_for(uint8_t rotation, panel_orient_t* out_orient, int* out_gap_x, int* out_gap_y) {
+    *out_orient = panel_orient_rotate(lcd_base_orient, rotation);
+    *out_gap_x = lcd_base_gap_x;
+    *out_gap_y = lcd_base_gap_y;
+#if defined(LCD_RAM_HRES) && defined(LCD_RAM_VRES)
+    panel_orient_gap(lcd_base_orient, lcd_base_gap_x, lcd_base_gap_y, *out_orient, out_gap_x, out_gap_y,
+                     LCD_HRES, LCD_VRES, LCD_RAM_HRES, LCD_RAM_VRES);
+#endif
+}
+bool panel_lcd_rotation(uint8_t rotation) {
+    if (rotation > 3) {
+        ESP_LOGE(TAG, "panel_lcd_rotation() was passed %d, but the rotation must be 0 through 3", (int)rotation);
+        return false;
+    }
+    if (lcd_handle == NULL) {
+        ESP_LOGE(TAG, "panel_lcd_rotation() was invoked but panel_lcd_init() was never called.");
+        return false;
+    }
+    if (rotation == lcd_rotation) {
+        return true;
+    }
+    panel_orient_t o;
+    int gap_x, gap_y;
+    panel_lcd_orient_for(rotation, &o, &gap_x, &gap_y);
+    esp_err_t err = panel_lcd_apply_orient(o, gap_x, gap_y);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "panel_lcd_rotation() failed: %s", esp_err_to_name(err));
+        // put back what was there before
+        panel_lcd_orient_for(lcd_rotation, &o, &gap_x, &gap_y);
+        panel_lcd_apply_orient(o, gap_x, gap_y);
+        return false;
+    }
+    lcd_rotation = rotation;
+    return true;
+}
+uint8_t panel_lcd_get_rotation(void) {
+    return lcd_rotation;
+}
+#endif
 
 #ifdef LCD_PIN_NUM_BCKL
 #if LCD_PIN_NUM_BCKL > -1
@@ -985,9 +1136,9 @@ void panel_touch_init(void) {
     touch_cfg.int_gpio_num = (gpio_num_t)-1;
 #endif
 #ifdef TOUCH_INT_ON_LEVEL
-    touch_cfg.levels.reset = TOUCH_INT_ON_LEVEL;
+    touch_cfg.levels.interrupt = TOUCH_INT_ON_LEVEL;
 #else 
-    touch_cfg.levels.reset = 1;
+    touch_cfg.levels.interrupt = 0;
 #endif
 #ifdef TOUCH_PIN_NUM_RST
     touch_cfg.rst_gpio_num = (gpio_num_t)TOUCH_PIN_NUM_RST;
@@ -1019,6 +1170,7 @@ void panel_touch_init(void) {
 #endif
 #if TOUCH_BUS == PANEL_BUS_I2C
     esp_lcd_panel_io_i2c_config_t touch_i2c_cfg;
+    memset(&touch_i2c_cfg,0,sizeof(touch_i2c_cfg));
     touch_i2c_cfg.control_phase_bytes = TOUCH_CONTROL_PHASE_BYTES;
     touch_i2c_cfg.dc_bit_offset = TOUCH_DC_BIT_OFFSET;
     touch_i2c_cfg.dev_addr = TOUCH_I2C_ADDRESS;
@@ -1089,7 +1241,8 @@ void panel_touch_init(void) {
     touch_spi_cfg.pclk_hz = 10 * 1000 * 1000;
 #endif
     touch_spi_cfg.trans_queue_depth = 10;
-    touch_spi_cfg.on_color_trans_done = on_flush_complete;
+    // the touch panel never does color transfers, and on_flush_complete() is the LCD's
+    touch_spi_cfg.on_color_trans_done = NULL;
 #ifdef TOUCH_SPI_MODE
     touch_spi_cfg.spi_mode = TOUCH_SPI_MODE;
 #else
@@ -1100,13 +1253,53 @@ void panel_touch_init(void) {
 #endif
     ESP_ERROR_CHECK(TOUCH_INIT(touch_io_handle,&touch_cfg,&touch_handle));
 }
+// esp_lcd_touch 1.2.0 added esp_lcd_touch_get_data() and deprecated esp_lcd_touch_get_coordinates()
+// (it's slated for removal in 2.0.0). The touch header has no version macro, so under ESP-IDF's
+// build the version is read from the component's manifest (see CMakeLists.txt) and
+// PANEL_TOUCH_GET_DATA is defined accordingly. It can also be defined manually (0 or 1),
+// for example in custom_panel.h or build flags. Otherwise the old call is used, with the
+// deprecation warning silenced, which works with every version prior to 2.0.0
+#ifndef PANEL_TOUCH_GET_DATA
+#define PANEL_TOUCH_GET_DATA 0
+#endif
+#ifdef CONFIG_ESP_LCD_TOUCH_MAX_POINTS
+#define PANEL_TOUCH_MAX_POINTS CONFIG_ESP_LCD_TOUCH_MAX_POINTS
+#else
+#define PANEL_TOUCH_MAX_POINTS 10
+#endif
 void panel_touch_read_raw(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength) {
-    uint8_t count=*in_out_count;
-    if(!esp_lcd_touch_get_coordinates(touch_handle,out_x,out_y,out_strength,&count,count)) {
+    size_t req = *in_out_count;
+    if(touch_handle==NULL || req==0) {
         *in_out_count = 0;
         return;
     }
+    uint8_t max_count = (req>PANEL_TOUCH_MAX_POINTS)?PANEL_TOUCH_MAX_POINTS:(uint8_t)req;
+#if PANEL_TOUCH_GET_DATA
+    esp_lcd_touch_point_data_t data[PANEL_TOUCH_MAX_POINTS];
+    uint8_t count = 0;
+    if(ESP_OK!=esp_lcd_touch_get_data(touch_handle,data,&count,max_count)) {
+        *in_out_count = 0;
+        return;
+    }
+    if(count>max_count) {
+        count = max_count;
+    }
+    for(uint8_t i = 0;i<count;++i) {
+        out_x[i]=data[i].x;
+        out_y[i]=data[i].y;
+        if(out_strength!=NULL) {
+            out_strength[i]=data[i].strength;
+        }
+    }
     *in_out_count = count;
+#else
+    uint8_t count = max_count;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    bool touched = esp_lcd_touch_get_coordinates(touch_handle,out_x,out_y,out_strength,&count,max_count);
+#pragma GCC diagnostic pop
+    *in_out_count = touched?count:0;
+#endif
 }
 void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength) {
     panel_touch_read_raw(in_out_count,out_x,out_y,out_strength);
@@ -1117,16 +1310,29 @@ void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint1
         out_y[i]=(out_y[i]*LCD_HEIGHT/(TOUCH_HEIGHT-TOUCH_TOP_OVERHANG-TOUCH_BOTTOM_OVERHANG));
     }
 #endif
+#ifdef LCD_ROTATION
+    if(lcd_rotation!=0) {
+        for(size_t i = 0;i<*in_out_count;++i) {
+            // points are in rotation 0 display coordinates at this point, so the touch
+            // panel's own mounting doesn't matter. Off screen (overhang) points can come out
+            // negative, which wraps in the uint16_t (read as int16_t)
+            int x = out_x[i], y = out_y[i];
+            panel_rotate_point(lcd_rotation,LCD_WIDTH,LCD_HEIGHT,&x,&y);
+            out_x[i]=(uint16_t)x;
+            out_y[i]=(uint16_t)y;
+        }
+    }
+#endif
 }
 void panel_touch_update(void) {
-#if defined(TOUCH_UPDATE_LIMIT_MS) && TOUCH_UPDATE_LIMIT_TS > 0
+#if defined(TOUCH_UPDATE_LIMIT_MS) && TOUCH_UPDATE_LIMIT_MS > 0
     static TickType_t limit_ts = 0;
     TickType_t ticks = xTaskGetTickCount();
     if(ticks>limit_ts+pdMS_TO_TICKS(TOUCH_UPDATE_LIMIT_MS)) {
         limit_ts = ticks;
 #endif
     esp_lcd_touch_read_data(touch_handle);
-#if defined(TOUCH_UPDATE_LIMIT_MS) && TOUCH_UPDATE_LIMIT_TS > 0
+#if defined(TOUCH_UPDATE_LIMIT_MS) && TOUCH_UPDATE_LIMIT_MS > 0
     }
 #endif
 }

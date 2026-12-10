@@ -132,6 +132,30 @@
 #ifndef LCD_FULLSCREEN_TRANSFER
 #define LCD_FULLSCREEN_TRANSFER 0
 #endif
+// Rotation support (panel_lcd_rotation()). LCD_ROTATION is defined when it's available.
+// Panels may set LCD_ROTATION_SUPPORT to 0 or 1 to override the default, which is
+// on for SPI and i8080 displays (MADCTL style controllers) and off for everything else.
+#ifdef LCD_ROTATION_SUPPORT
+#define LCD_ROTATION_SUPPORT_EXPLICIT
+#else
+#if (LCD_BUS == PANEL_BUS_SPI || LCD_BUS == PANEL_BUS_I8080) && !defined(LCD_TRANSLATE)
+#define LCD_ROTATION_SUPPORT 1
+#else
+#define LCD_ROTATION_SUPPORT 0
+#endif
+#endif
+#if LCD_ROTATION_SUPPORT
+// a display window offset into controller RAM (a gap) moves when the display is rotated,
+// so the controller's native RAM resolution is needed to compute it
+#if ((defined(LCD_GAP_X) && (LCD_GAP_X) != 0) || (defined(LCD_GAP_Y) && (LCD_GAP_Y) != 0)) && \
+    !(defined(LCD_RAM_HRES) && defined(LCD_RAM_VRES))
+#ifdef LCD_ROTATION_SUPPORT_EXPLICIT
+#error "LCD_ROTATION_SUPPORT requires LCD_RAM_HRES and LCD_RAM_VRES when LCD_GAP_X or LCD_GAP_Y is non-zero"
+#endif
+#else
+#define LCD_ROTATION
+#endif
+#endif
 #ifndef LCD_TRANSFER_PALETTE_SIZE
 #if defined(LCD_TRANSFER_PALETTE) && LCD_TRANSFER_PALETTE>0 && ((LCD_COLOR_DEPTH==LCD_COLOR_GSC && LCD_BIT_DEPTH<8)||LCD_BIT_DEPTH<16)
 #define LCD_TRANSFER_PALETTE_SIZE ((1<<LCD_BIT_DEPTH)*4)
@@ -142,7 +166,13 @@
 #define LCD_TRANSFER_PALETTE_SIZE 0
 #endif
 #ifndef LCD_TRANSFER_SIZE
-#define LCD_TRANSFER_SIZE ((((((LCD_WIDTH*(LCD_HEIGHT+(0!=(LCD_HEIGHT%LCD_DIVISOR)))*LCD_BIT_DEPTH+(LCD_DIVISOR-1))/LCD_DIVISOR))+7)/8)+LCD_TRANSFER_PALETTE_SIZE)
+#define LCD_TRANSFER_SIZE_FOR(w,h) ((((((w)*((h)+(0!=((h)%LCD_DIVISOR)))*LCD_BIT_DEPTH+(LCD_DIVISOR-1))/LCD_DIVISOR))+7)/8)
+#ifdef LCD_ROTATION
+// large enough for either orientation
+#define LCD_TRANSFER_SIZE (((LCD_TRANSFER_SIZE_FOR(LCD_WIDTH,LCD_HEIGHT)>LCD_TRANSFER_SIZE_FOR(LCD_HEIGHT,LCD_WIDTH))?LCD_TRANSFER_SIZE_FOR(LCD_WIDTH,LCD_HEIGHT):LCD_TRANSFER_SIZE_FOR(LCD_HEIGHT,LCD_WIDTH))+LCD_TRANSFER_PALETTE_SIZE)
+#else
+#define LCD_TRANSFER_SIZE (LCD_TRANSFER_SIZE_FOR(LCD_WIDTH,LCD_HEIGHT)+LCD_TRANSFER_PALETTE_SIZE)
+#endif
 #endif
 #ifndef LCD_SYNC_TRANSFER
 #define LCD_SYNC_TRANSFER 0

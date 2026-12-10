@@ -78,19 +78,36 @@ void panel_lcd_flush_complete(void);
 /// @brief Indicates how many flushes have occurred since the vblanking period was active
 /// @return The number of draws that have occurred, or 0 if not supported
 size_t panel_lcd_vsync_flush_count(void);
+/// @brief Retrieves the current width of the display, taking rotation into account
+/// @return The width in pixels
+uint16_t panel_lcd_width(void);
+/// @brief Retrieves the current height of the display, taking rotation into account
+/// @return The height in pixels
+uint16_t panel_lcd_height(void);
+#ifdef LCD_ROTATION
+/// @brief Rotates the display, and the touch panel if present, in 90 degree clockwise steps from the default orientation
+/// @param rotation 0 for the default orientation, 1 for 90 degrees, 2 for 180 degrees or 3 for 270 degrees
+/// @return True if successful, false if the rotation is out of range, panel_lcd_init() hasn't been called, or the display rejected it
+/// @remarks Content already on the display is not redrawn. LCD_WIDTH and LCD_HEIGHT always refer to rotation 0.
+bool panel_lcd_rotation(uint8_t rotation);
+/// @brief Retrieves the current rotation
+/// @return The rotation, 0 through 3
+uint8_t panel_lcd_get_rotation(void);
+#endif
 #endif
 #ifdef TOUCH_BUS
 /// @brief Initializes the touch panel
 void panel_touch_init(void);
 /// @brief Updated the touch panel data
 void panel_touch_update(void);
-/// @brief Reads the touch scaled to the LCD (if present, otherwise, same as touch_read_raw)
+/// @brief Reads the touch scaled to the LCD (if present, otherwise, same as touch_read_raw). Follows panel_lcd_rotation() when available.
+/// Touches outside the display area (overhang) come back outside 0..width-1/0..height-1, and at some rotations they are negative (read the values as int16_t)
 /// @param in_out_count The touch count
 /// @param out_x The x array
 /// @param out_y The y array
 /// @param out_strength The strength array
 void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength);
-/// @brief Reads the touch unscaled
+/// @brief Reads the touch unscaled and unrotated
 /// @param in_out_count The touch count
 /// @param out_x The x array
 /// @param out_y The y array

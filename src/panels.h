@@ -21,6 +21,9 @@
 #define LCD_CLOCK_HZ (40 * 1000 * 1000)
 #define LCD_GAP_X 40
 #define LCD_GAP_Y 52
+// ST7789 controller RAM, used to compute the gap for each rotation
+#define LCD_RAM_HRES 240
+#define LCD_RAM_VRES 320
 #define LCD_MIRROR_X 0
 #define LCD_MIRROR_Y 1
 #define LCD_INVERT_COLOR 1
@@ -58,6 +61,9 @@
 #define LCD_CLOCK_HZ (6528 * 1000)
 #define LCD_GAP_X 0
 #define LCD_GAP_Y 35
+// ST7789 controller RAM, used to compute the gap for each rotation
+#define LCD_RAM_HRES 240
+#define LCD_RAM_VRES 320
 #define LCD_MIRROR_X 0
 #define LCD_MIRROR_Y 1
 #define LCD_INVERT_COLOR 1
@@ -776,6 +782,7 @@
 #define LCD_VSYNC_BACK_PORCH 12
 #define LCD_BIT_DEPTH 16
 #define LCD_MIPI_DMA2D 1
+#define LCD_FRAMEBUFFER_COUNT 2
 #define LCD_INIT esp_lcd_new_panel_st7703
 #define LCD_DATA_ENDIAN_LITTLE 1
 #define LCD_MIPI_DSI_PHY_PWR_LDO_CHAN (3)
@@ -904,6 +911,9 @@ st7703_vendor_config_t vendor_config = { \
 #define LCD_VRES 320
 #define LCD_INVERT_COLOR 1
 #define LCD_GAP_Y 35
+// ST7789 controller RAM, used to compute the gap for each rotation
+#define LCD_RAM_HRES 240
+#define LCD_RAM_VRES 320
 #define LCD_SWAP_XY 1
 #define LCD_MIRROR_Y 1
 #define LCD_DIVISOR 4

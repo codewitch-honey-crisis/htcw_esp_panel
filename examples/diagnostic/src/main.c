@@ -3,6 +3,7 @@
 #include "panel.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_heap_caps.h"
 
 #define CLEAR_DELAY 1000
 
@@ -38,6 +39,32 @@ void panel_lcd_flush_complete(void) {
 }
 #endif
 #ifdef COLOR_BLACK
+#if LCD_TRANSFER_SIZE > 0
+#define XFER_SIZE LCD_TRANSFER_SIZE
+static void* xfer_buffer(void) {
+    return panel_lcd_transfer_buffer();
+}
+#else
+// The panel doesn't provide transfer buffers (LCD_TRANSFER_SIZE is 0, as with RGB panels that
+// are meant to be drawn through their frame buffers), so make one big enough for a fraction of
+// the screen, and for the 128x32 icon
+#define XFER_SCREEN_SIZE ((LCD_WIDTH*(LCD_HEIGHT/LCD_DIVISOR)*LCD_BIT_DEPTH+7)/8)
+#define XFER_ICON_SIZE ((128*32*LCD_BIT_DEPTH+7)/8)
+#define XFER_SIZE ((XFER_SCREEN_SIZE>XFER_ICON_SIZE)?XFER_SCREEN_SIZE:XFER_ICON_SIZE)
+static void* xfer_buf = NULL;
+static void* xfer_buffer(void) {
+    if(xfer_buf==NULL) {
+        xfer_buf = heap_caps_malloc(XFER_SIZE,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+        if(xfer_buf==NULL) {
+            xfer_buf = heap_caps_malloc(XFER_SIZE,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+        }
+        if(xfer_buf==NULL) {
+            ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
+        }
+    }
+    return xfer_buf;
+}
+#endif
 typedef struct {
     PX_TYPE color;
     const uint8_t* icon;
@@ -53,9 +80,9 @@ static const col_entry_t colors[] = {
 static const size_t colors_size = sizeof(colors)/sizeof(colors[0]);
 
 static void draw_icon(size_t index) {
-    memset(panel_lcd_transfer_buffer(),0,LCD_TRANSFER_SIZE);
+    memset(xfer_buffer(),0,XFER_SIZE);
     const uint8_t *p = colors[index].icon;
-    PX_TYPE* t = (PX_TYPE*)panel_lcd_transfer_buffer();
+    PX_TYPE* t = (PX_TYPE*)xfer_buffer();
 #if defined(GSC) && LCD_BIT_DEPTH == 1
     uint8_t accum = 0;
     int bits = 0;
@@ -144,6 +171,24 @@ static void poll_input() {
         }
 #endif    
 }
+#else
+static void poll_input() {
+#ifdef TOUCH_BUS
+        panel_touch_update();
+        size_t count = 5;
+        uint16_t x[5],y[5],s[5];
+        panel_touch_read(&count,x,y,s);
+        if(count) {
+            printf("touch: (%d, %d)\n",x[0],y[0]);
+        }
+#endif
+#ifdef BUTTON
+        uint64_t button_mask = panel_button_read_all();
+        if(button_mask>0) {
+            printf("Pressed mask: 0x%llx (%lld)\n",button_mask,button_mask);
+        }
+#endif    
+}
 #endif
 void app_main(void)
 {
@@ -162,14 +207,13 @@ void app_main(void)
 #ifdef SD_BUS
     panel_sd_init(false,0,0);
 #endif
+    TickType_t wdt_ts = xTaskGetTickCount();
 #ifdef COLOR_BLACK // we have a suported color model
     TickType_t screen_ts = 0;
-    TickType_t wdt_ts = xTaskGetTickCount();
     int iter = 0;
-    
-#endif
     static const uint16_t xoffs = (LCD_WIDTH-128)/2;
     static const uint16_t yoffs = (LCD_HEIGHT-32)/2;
+#endif
     while(1) {
         TickType_t ts = xTaskGetTickCount();
         // feed the watchdog timer to prevent a reboot
@@ -185,7 +229,7 @@ void app_main(void)
                 const size_t index= (iter++)%colors_size;
                 PX_TYPE color = colors[index].color;
                 while(flushing) portYIELD(); 
-                PX_TYPE* buf = (PX_TYPE*)panel_lcd_transfer_buffer();
+                PX_TYPE* buf = (PX_TYPE*)xfer_buffer();
 #ifdef RGB_OR_BGR_16
 #ifdef LITTLE_ENDIAN   
                 const PX_TYPE px = color;
@@ -193,7 +237,7 @@ void app_main(void)
                 const PX_TYPE px = (color>>8)|((color&0xFF)<<8);
 #endif
                 color = px;
-                for(int i = 0;i<LCD_TRANSFER_SIZE/sizeof(uint16_t);++i) {
+                for(int i = 0;i<XFER_SIZE/sizeof(uint16_t);++i) {
                     *buf++=color;
                 }
 #endif
@@ -205,7 +249,7 @@ void app_main(void)
                     c |= color;
                     bits += LCD_BIT_DEPTH;
                 }
-                for(int i = 0;i<LCD_TRANSFER_SIZE;++i) {
+                for(int i = 0;i<XFER_SIZE;++i) {
                     *buf++=c;
                 }
 #endif
@@ -217,14 +261,14 @@ void app_main(void)
                     }
                     while(flushing) portYIELD(); 
                     flushing = 1;
-                    panel_lcd_flush(0,y,LCD_WIDTH-1,yend,panel_lcd_transfer_buffer());
+                    panel_lcd_flush(0,y,LCD_WIDTH-1,yend,xfer_buffer());
                     y= yend+1;
                     while(panel_lcd_vsync_flush_count()) { poll_input(); portYIELD(); }
                 }
                 while(flushing) portYIELD(); 
                 flushing = 1;
                 draw_icon(index);
-                panel_lcd_flush(xoffs,yoffs,xoffs+127,yoffs+31,panel_lcd_transfer_buffer());
+                panel_lcd_flush(xoffs,yoffs,xoffs+127,yoffs+31,xfer_buffer());
             }
         }
 #endif

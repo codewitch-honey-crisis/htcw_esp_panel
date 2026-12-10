@@ -110,6 +110,18 @@ Can be `false` or `true`. Defaults to `false`. Indicates whether to mirror the X
 
 Can be `false` or `true`. Defaults to `false`. Indicates whether or not the X and Y axes are flipped.
 
+### LCD_ROTATION_SUPPORT
+
+Can be `0` or `1`. Indicates whether `panel_lcd_rotation()` is available. Defaults to `1` for SPI and i8080 displays (which rotate by setting controller registers) as long as `LCD_TRANSLATE` isn't used, and `0` for everything else, including RGB, MIPI and I2C displays. When it's in effect, `LCD_ROTATION` gets defined.
+
+RGB displays can be opted in with `1`, but the ESP-IDF RGB driver rotates in software inside `panel_lcd_flush()`, so anything written directly to `panel_lcd_framebuffer()` is not rotated.
+
+### LCD_RAM_HRES, LCD_RAM_VRES
+
+The native (unswapped) resolution of the display controller's memory, which can be larger than the panel. For example, an ST7789 has 240x320 pixels of memory even when it's driving a 135x240 panel. These are only needed for rotation, and only when `LCD_GAP_X` or `LCD_GAP_Y` is non-zero, since the gap changes with each rotation. Without them, rotation is disabled for panels with a gap.
+
+Example setting: `240` and `320`
+
 ### LCD_INVERT_COLOR 
 
 Can be `false` or `true`. Defaults to `false`. Indicates whether the colors are inverted (common for IPS panels)
@@ -154,7 +166,7 @@ Example setting: `SPI_3`
 
 Requires `TOUCH_PIN_NUM_MISO`,`TOUCH_PIN_NUM_CLK`
 
-Can also have `LCD_PIN_NUM_CS`,`LCD_PIN_NUM_RST`, `LCD_PIN_NUM_INT`, `LCD_INT_ON_LEVEL`, `TOUCH_RST_ON_LEVEL`, often `TOUCH_CLOCK_HZ` and sometimes `TOUCH_PIN_NUM_MOSI`
+Can also have `TOUCH_PIN_NUM_CS`,`TOUCH_PIN_NUM_RST`, `TOUCH_PIN_NUM_INT`, `TOUCH_INT_ON_LEVEL`, `TOUCH_RST_ON_LEVEL`, often `TOUCH_CLOCK_HZ` and sometimes `TOUCH_PIN_NUM_MOSI`
 
 Note that if you're sharing the SPI bus with something that needs output like an SD reader, you should provide a MOSI pin definition here.
 
@@ -239,6 +251,17 @@ size_t panel_lcd_vsync_flush_count(void);
 ```
 With supported displays, this will return the number of calls to `panel_lcd_flush_complete()` since the last display vertical sync. On displays where it's not supported, it will always be zero.
 
+```c
+uint16_t panel_lcd_width(void);
+uint16_t panel_lcd_height(void);
+```
+These return the current dimensions of the display, taking rotation into account. `LCD_WIDTH` and `LCD_HEIGHT` always refer to rotation 0.
+
+```c
+bool panel_lcd_rotation(uint8_t rotation);
+uint8_t panel_lcd_get_rotation(void);
+```
+These are only available when `LCD_ROTATION` is defined. `panel_lcd_rotation()` rotates the display like TFT_eSPI's `setRotation()`: `0` is the configured orientation, and `1`, `2` and `3` are 90, 180 and 270 degrees clockwise from it. The touch panel, if any, follows the rotation in `panel_touch_read()`. It returns `false` if the rotation is out of range, `panel_lcd_init()` hasn't been called, or the display rejected the change. Nothing on the display is redrawn, so redraw after rotating.
 
 The touch API is only available when a touch panel has been configured. You can check this by seeing if `TOUCH_BUS` is defined.
 
@@ -255,12 +278,14 @@ This function fetches the latest touch information from the touch panel. Call th
 ```c
 void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength);
 ```
-This function reads the panel data, doing any necessary scaling to match the size of the display, plus overhang. The first argument takes the maximum count of buttons to check, and on return contains the actual number of buttons to check. The rest of the arguments are arrays of size `in_out_count` containing the X, Y and strength values for each touch point.
+This function reads the panel data, doing any necessary scaling to match the size of the display, plus overhang, and following `panel_lcd_rotation()` if available. Touches outside of the display (overhang) are reported outside of the display's coordinates. After rotation, some of those come out negative, so read them as `int16_t`. The first argument takes the maximum count of buttons to check, and on return contains the actual number of buttons to check. The rest of the arguments are arrays of size `in_out_count` containing the X, Y and strength values for each touch point.
 
 ```c
 void panel_touch_read_raw(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength);
 ```
 This function reads the touch panel without doing any rescaling.
+
+Touch points are read with `esp_lcd_touch_get_data()` when `esp_lcd_touch` 1.2.0 or newer is used (it replaced the now deprecated `esp_lcd_touch_get_coordinates()`). Under the ESP-IDF build system the version is detected automatically. Elsewhere (PlatformIO, Arduino) the older call is used with its deprecation warning silenced, which works with every version prior to 2.0.0. You can choose explicitly by defining `PANEL_TOUCH_GET_DATA` as `0` or `1` in your build flags.
 
 
 The button API is only available if buttons have been configured. You can check if `BUTTON` is defined to determine this.
