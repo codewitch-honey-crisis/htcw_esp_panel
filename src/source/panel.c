@@ -1267,39 +1267,60 @@ void panel_touch_init(void) {
 #else
 #define PANEL_TOUCH_MAX_POINTS 10
 #endif
+// The driver clears its stored touch every time it's read, so when panel_touch_update()
+// skips a poll (TOUCH_UPDATE_LIMIT_MS), reading the driver directly would report no touch
+// even while the screen is held. Instead, each real poll is read into this cache, and
+// panel_touch_read_raw() returns the cache until the next real poll replaces it.
+static uint8_t touch_cache_count = 0;
+static uint16_t touch_cache_x[PANEL_TOUCH_MAX_POINTS];
+static uint16_t touch_cache_y[PANEL_TOUCH_MAX_POINTS];
+static uint16_t touch_cache_strength[PANEL_TOUCH_MAX_POINTS];
+static void touch_cache_fill(void) {
+#if PANEL_TOUCH_GET_DATA
+    esp_lcd_touch_point_data_t data[PANEL_TOUCH_MAX_POINTS];
+    uint8_t count = 0;
+    if(ESP_OK!=esp_lcd_touch_get_data(touch_handle,data,&count,PANEL_TOUCH_MAX_POINTS)) {
+        touch_cache_count = 0;
+        return;
+    }
+    if(count>PANEL_TOUCH_MAX_POINTS) {
+        count = PANEL_TOUCH_MAX_POINTS;
+    }
+    for(uint8_t i = 0;i<count;++i) {
+        touch_cache_x[i]=data[i].x;
+        touch_cache_y[i]=data[i].y;
+        touch_cache_strength[i]=data[i].strength;
+    }
+    touch_cache_count = count;
+#else
+    uint8_t count = 0;
+    // some drivers don't fill strength, so don't leave stale values in it
+    memset(touch_cache_strength,0,sizeof(touch_cache_strength));
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    bool touched = esp_lcd_touch_get_coordinates(touch_handle,touch_cache_x,touch_cache_y,touch_cache_strength,&count,PANEL_TOUCH_MAX_POINTS);
+#pragma GCC diagnostic pop
+    if(count>PANEL_TOUCH_MAX_POINTS) {
+        count = PANEL_TOUCH_MAX_POINTS;
+    }
+    touch_cache_count = touched?count:0;
+#endif
+}
 void panel_touch_read_raw(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength) {
     size_t req = *in_out_count;
     if(touch_handle==NULL || req==0) {
         *in_out_count = 0;
         return;
     }
-    uint8_t max_count = (req>PANEL_TOUCH_MAX_POINTS)?PANEL_TOUCH_MAX_POINTS:(uint8_t)req;
-#if PANEL_TOUCH_GET_DATA
-    esp_lcd_touch_point_data_t data[PANEL_TOUCH_MAX_POINTS];
-    uint8_t count = 0;
-    if(ESP_OK!=esp_lcd_touch_get_data(touch_handle,data,&count,max_count)) {
-        *in_out_count = 0;
-        return;
-    }
-    if(count>max_count) {
-        count = max_count;
-    }
-    for(uint8_t i = 0;i<count;++i) {
-        out_x[i]=data[i].x;
-        out_y[i]=data[i].y;
+    size_t count = (req>touch_cache_count)?touch_cache_count:req;
+    for(size_t i = 0;i<count;++i) {
+        out_x[i]=touch_cache_x[i];
+        out_y[i]=touch_cache_y[i];
         if(out_strength!=NULL) {
-            out_strength[i]=data[i].strength;
+            out_strength[i]=touch_cache_strength[i];
         }
     }
     *in_out_count = count;
-#else
-    uint8_t count = max_count;
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-    bool touched = esp_lcd_touch_get_coordinates(touch_handle,out_x,out_y,out_strength,&count,max_count);
-#pragma GCC diagnostic pop
-    *in_out_count = touched?count:0;
-#endif
 }
 void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength) {
     panel_touch_read_raw(in_out_count,out_x,out_y,out_strength);
@@ -1325,16 +1346,26 @@ void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint1
 #endif
 }
 void panel_touch_update(void) {
+    if(touch_handle==NULL) {
+        return;
+    }
 #if defined(TOUCH_UPDATE_LIMIT_MS) && TOUCH_UPDATE_LIMIT_MS > 0
+    // polls only if at least TOUCH_UPDATE_LIMIT_MS has passed since the last poll.
+    // Otherwise the cache keeps the last poll's result
+    static bool polled = false;
     static TickType_t limit_ts = 0;
     TickType_t ticks = xTaskGetTickCount();
-    if(ticks>limit_ts+pdMS_TO_TICKS(TOUCH_UPDATE_LIMIT_MS)) {
-        limit_ts = ticks;
-#endif
-    esp_lcd_touch_read_data(touch_handle);
-#if defined(TOUCH_UPDATE_LIMIT_MS) && TOUCH_UPDATE_LIMIT_MS > 0
+    if(polled && (TickType_t)(ticks-limit_ts)<pdMS_TO_TICKS(TOUCH_UPDATE_LIMIT_MS)) {
+        return;
     }
+    polled = true;
+    limit_ts = ticks;
 #endif
+    if(ESP_OK!=esp_lcd_touch_read_data(touch_handle)) {
+        touch_cache_count = 0;
+        return;
+    }
+    touch_cache_fill();
 }
 void* panel_touch_io_handle(void) {
     return touch_io_handle;
