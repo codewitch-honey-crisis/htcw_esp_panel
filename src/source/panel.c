@@ -448,6 +448,19 @@ static IRAM_ATTR bool on_flush_complete(esp_lcd_panel_handle_t panel, esp_lcd_dp
     return true;
 }
 #endif
+#if LCD_BUS == PANEL_BUS_MIPI
+// Called by the DPI driver once per refreshed frame. With multiple framebuffers,
+// this is the MIPI equivalent of the RGB panel's on_vsync: the frame we switched
+// scanout to is now live, and the old one can be reused.
+// Weak default so MIPI apps that don't implement the hook still link.
+IRAM_ATTR __attribute__((weak)) void panel_lcd_on_vsync() {
+
+}
+static IRAM_ATTR bool on_mipi_refresh_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *user_ctx) {
+    panel_lcd_on_vsync();
+    return false;
+}
+#endif
 #if LCD_BUS == PANEL_BUS_RGB || LCD_BUS == PANEL_BUS_MIPI
 #ifdef LCD_FRAMEBUFFER_COUNT
 static const size_t lcd_framebuffers_size = LCD_FRAMEBUFFER_COUNT;
@@ -894,9 +907,15 @@ void panel_lcd_init(void) {
     ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(lcd_handle,&rgb_cbs,NULL));
 #endif
 #if LCD_BUS == PANEL_BUS_MIPI 
-    esp_lcd_dpi_panel_event_callbacks_t mipi_cbs = {
-        .on_color_trans_done = on_flush_complete
-    };
+    esp_lcd_dpi_panel_event_callbacks_t mipi_cbs;
+    memset(&mipi_cbs,0,sizeof(mipi_cbs));
+    mipi_cbs.on_color_trans_done = on_flush_complete;
+    // on_refresh_done exists in IDF 5.3/5.4 and is a deprecated alias (union member)
+    // of on_frame_buf_complete in 5.5+, so it works on both.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    mipi_cbs.on_refresh_done = on_mipi_refresh_done;
+#pragma GCC diagnostic pop
     ESP_ERROR_CHECK(esp_lcd_dpi_panel_register_event_callbacks(lcd_handle, &mipi_cbs, NULL));
 #endif
 
