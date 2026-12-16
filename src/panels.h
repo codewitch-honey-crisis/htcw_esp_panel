@@ -378,7 +378,7 @@
 #define LCD_VSYNC_BACK_PORCH 20
 #define LCD_CLK_ACTIVE_NEG 0
 #define LCD_CLK_ON_LEVEL 1
-#define LCD_DE_ON_LEVEL 1
+#define LCD_DE_ON_LEVEL 0
 #define LCD_BIT_DEPTH 16
 #define LCD_INIT esp_lcd_new_panel_st7701
 #define LCD_HRES 480
@@ -390,7 +390,7 @@
 #define LCD_SWAP_COLOR_BYTES 1
 //#define LCD_TRANSFER_SIZE (LCD_HRES*(LCD_VRES/10)*3)
 #define LCD_TRANSFER_IN_SPIRAM
-#define LCD_CLOCK_HZ (16 * 1000 * 1000)
+#define LCD_CLOCK_HZ (12 * 1000 * 1000) // 16 MHz flickered along the top
 #define LCD_TRANSFER_SIZE 0
 #define LCD_FRAMEBUFFER_COUNT 2
 
@@ -418,7 +418,10 @@
         .flags.enable_io_multiplex = 0, \
     }; \
     static uint8_t st7701_init_data_1[] = {0x77,0x01,0x00,0x00,0x10};\
-    static uint8_t st7701_init_data_2[] = {((LCD_VRES >> 3) + 1)+(((LCD_VRES >> 1) & 3)?0x80:0x00),((LCD_VRES >> 1) & 3)};\
+    /* C0h line count: (NL + 1) * 8 lines, plus 2 * delta when bit 7 is set. */ \
+    /* 480 lines is NL 0x3B (59), as in Arduino_GFX and Espressif's ST7701 */ \
+    /* init. This had NL = 480/8 + 1 = 61: 496 lines for a 480 line picture. */ \
+    static uint8_t st7701_init_data_2[] = {((LCD_VRES >> 3) - 1)|(((LCD_VRES >> 1) & 3)?0x80:0x00),((LCD_VRES >> 1) & 3)};\
     static uint8_t st7701_init_data_3[] = {(LCD_DE_ON_LEVEL?0x00:0x01)|(LCD_CLK_ON_LEVEL?0x00:0x02)|(LCD_HSYNC_POLARITY?0x00:0x04)|(LCD_VSYNC_POLARITY?0x00:0x08),0x10,0x08};\
     static uint8_t st7701_init_data_4[] = {0x77,0x01,0x00,0x00,0x10};\
     static uint8_t st7701_init_data_5[] = {0x0D,0x02};\
