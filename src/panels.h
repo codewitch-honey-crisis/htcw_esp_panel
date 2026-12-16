@@ -367,11 +367,14 @@
 #define LCD_PIN_NUM_D15 2
 #define LCD_PIN_NUM_BCKL -1
 #define LCD_DATA_ENDIAN_LITTLE 0
-#define LCD_HSYNC_FRONT_PORCH 20
-#define LCD_HSYNC_PULSE_WIDTH 10
-#define LCD_HSYNC_BACK_PORCH 10
+// porches from Makerfabs' 4" examples (Arduino_GFX and LovyanGFX). The
+// horizontal back porch was 10 instead of 50, a possible cause of the
+// flickering bright band along the top.
+#define LCD_HSYNC_FRONT_PORCH 10
+#define LCD_HSYNC_PULSE_WIDTH 8
+#define LCD_HSYNC_BACK_PORCH 50
 #define LCD_VSYNC_FRONT_PORCH 10
-#define LCD_VSYNC_PULSE_WIDTH 10
+#define LCD_VSYNC_PULSE_WIDTH 8
 #define LCD_VSYNC_BACK_PORCH 20
 #define LCD_CLK_ACTIVE_NEG 0
 #define LCD_CLK_ON_LEVEL 1
@@ -504,7 +507,7 @@
 #define LCD_PIN_NUM_HSYNC 39
 #define LCD_PIN_NUM_CLK 42
 #define LCD_PIN_NUM_D00 8
-#define LCD_PIN_NUM_D01 2
+#define LCD_PIN_NUM_D01 3 // B1: GPIO3 on every Makerfabs revision (was 2)
 #define LCD_PIN_NUM_D02 46
 #define LCD_PIN_NUM_D03 9
 #define LCD_PIN_NUM_D04 1
@@ -528,8 +531,19 @@
 #define LCD_VSYNC_FRONT_PORCH 8
 #define LCD_VSYNC_PULSE_WIDTH 4
 #define LCD_VSYNC_BACK_PORCH 8
+// Makerfabs' rev 2.0 examples (Arduino_GFX): hsync/vsync polarity 0 and
+// pclk_active_neg 1. Arduino_GFX turns polarity 0 into hsync_idle_low and
+// vsync_idle_low = 1; these were 0 here, and the clock latched on the wrong
+// edge, which can shift and shimmer the picture.
+#define LCD_HSYNC_ON_LEVEL 1
+#define LCD_VSYNC_ON_LEVEL 1
+#define LCD_CLK_ACTIVE_NEG 1
 #define LCD_CLK_ON_LEVEL 1
-#define LCD_DE_ON_LEVEL 0
+// DE idles low, as in Makerfabs' examples (Arduino_GFX de_idle_high = 0).
+// It was 0 here (DE idling high), so DE stayed asserted through the blanking
+// and the panel had to place the picture from the syncs alone: a likely
+// cause of the picture sitting a few lines low.
+#define LCD_DE_ON_LEVEL 1
 #define LCD_BIT_DEPTH 16
 #define LCD_HRES 800
 #define LCD_VRES 480

@@ -723,7 +723,11 @@ void panel_lcd_init(void) {
 #ifdef LCD_CLK_ACTIVE_NEG
     rgb_panel_cfg.timings.flags.pclk_active_neg = LCD_CLK_ACTIVE_NEG;
 #endif
+#ifdef LCD_HSYNC_ON_LEVEL
+    rgb_panel_cfg.timings.flags.hsync_idle_low = LCD_HSYNC_ON_LEVEL;
+#else
     rgb_panel_cfg.timings.flags.hsync_idle_low = 0;
+#endif
 #ifdef LCD_CLK_ON_LEVEL
     rgb_panel_cfg.timings.flags.pclk_idle_high = !LCD_CLK_ON_LEVEL;
 #else
