@@ -306,7 +306,17 @@
 #endif
 
 #if LCD_BUS == PANEL_BUS_MIPI
+#include "esp_idf_version.h"
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+// ESP-IDF 6 removed LCD_COLOR_PIXEL_FORMAT_XXXX in favor of LCD_COLOR_FMT_XXXX
 #if LCD_BIT_DEPTH == 24
+#define MIPI_DPI_PX_FORMAT (LCD_COLOR_FMT_RGB888)
+#elif LCD_BIT_DEPTH == 16
+#define MIPI_DPI_PX_FORMAT (LCD_COLOR_FMT_RGB565)
+#else
+#error "MIPI displays must have an LCD_BIT_DEPTH of 16 or 24 with ESP-IDF 6 or later"
+#endif
+#elif LCD_BIT_DEPTH == 24
 #define MIPI_DPI_PX_FORMAT (LCD_COLOR_PIXEL_FORMAT_RGB888)
 #elif LCD_BIT_DEPTH == 18
 // not supported

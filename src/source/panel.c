@@ -32,6 +32,7 @@
 #include "esp_ldo_regulator.h"
 #endif
 #if LCD_BUS == PANEL_BUS_MIPI
+#include "esp_idf_version.h"
 #include "esp_dma_utils.h"
 #include "esp_lcd_mipi_dsi.h"
 #endif
@@ -838,7 +839,11 @@ void panel_lcd_init(void) {
         .virtual_channel = LCD_MIPI_CHANNEL,                                                                             
         .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,     
         .dpi_clock_freq_mhz = LCD_CLOCK_HZ/(1000 * 1000),                        
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+        .in_color_format = MIPI_DPI_PX_FORMAT, // out_color_format defaults to the same
+#else
         .pixel_format = MIPI_DPI_PX_FORMAT,        
+#endif
 #ifdef LCD_FRAMEBUFFER_COUNT
         .num_fbs = LCD_FRAMEBUFFER_COUNT,    
 #else 
@@ -854,7 +859,7 @@ void panel_lcd_init(void) {
             .vsync_back_porch = LCD_VSYNC_BACK_PORCH,                      
             .vsync_front_porch = LCD_VSYNC_FRONT_PORCH,                     
         },           
-#if defined(LCD_MIPI_DMA2D)
+#if defined(LCD_MIPI_DMA2D) && ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 0, 0)
         .flags.use_dma2d = LCD_MIPI_DMA2D,
 #endif
     };
@@ -898,6 +903,10 @@ void panel_lcd_init(void) {
     panel_config.vendor_config = NULL;
 #endif
     ESP_ERROR_CHECK(LCD_INIT(lcd_io_handle, &panel_config, &lcd_handle));
+#if LCD_BUS == PANEL_BUS_MIPI && LCD_MIPI_DMA2D > 0 && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+    // ESP-IDF 6 replaced the use_dma2d config flag with a call on the created panel
+    ESP_ERROR_CHECK(esp_lcd_dpi_panel_enable_dma2d(lcd_handle));
+#endif
 #else
     ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&rgb_panel_cfg, &lcd_handle));   
 #endif
