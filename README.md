@@ -285,7 +285,13 @@ void panel_touch_read_raw(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, 
 ```
 This function reads the touch panel without doing any rescaling.
 
-Touch points are read with `esp_lcd_touch_get_data()` when `esp_lcd_touch` 1.2.0 or newer is used (it replaced the now deprecated `esp_lcd_touch_get_coordinates()`). Under the ESP-IDF build system the version is detected automatically. Elsewhere (PlatformIO, Arduino) the older call is used with its deprecation warning silenced, which works with every version prior to 2.0.0. You can choose explicitly by defining `PANEL_TOUCH_GET_DATA` as `0` or `1` in your build flags.
+```c
+void panel_touch_read_ex(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength, uint8_t* out_ids);
+void panel_touch_read_raw_ex(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength, uint8_t* out_ids);
+```
+These are the same as `panel_touch_read()` and `panel_touch_read_raw()` but also fill `out_ids` with each touch point's track id, which stays with a finger for as long as it's down. This requires `esp_lcd_touch` 1.2.0 or newer, and a touch driver that implements `get_track_id`. Otherwise, every id is `0`.
+
+Touch points are read with `esp_lcd_touch_get_data()` when `esp_lcd_touch` 1.2.0 or newer is used (it replaced the now deprecated `esp_lcd_touch_get_coordinates()`). This is detected automatically, and older versions use the older call. You can choose explicitly by defining `PANEL_TOUCH_GET_DATA` as `0` or `1` in your build flags.
 
 
 The button API is only available if buttons have been configured. You can check if `BUTTON` is defined to determine this.

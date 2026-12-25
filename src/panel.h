@@ -107,12 +107,26 @@ void panel_touch_update(void);
 /// @param out_y The y array
 /// @param out_strength The strength array
 void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength);
+/// @brief Like panel_touch_read(), but also retrieves the track ids
+/// @param in_out_count The touch count
+/// @param out_x The x array
+/// @param out_y The y array
+/// @param out_strength The strength array, or NULL
+/// @param out_ids The track id array, or NULL. An id stays with a finger for as long as it's down. They're all 0 if esp_lcd_touch (prior to 1.2.0) or the touch driver doesn't support them
+void panel_touch_read_ex(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength, uint8_t* out_ids);
 /// @brief Reads the touch unscaled and unrotated
 /// @param in_out_count The touch count
 /// @param out_x The x array
 /// @param out_y The y array
 /// @param out_strength The strength array
 void panel_touch_read_raw(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength);
+/// @brief Like panel_touch_read_raw(), but also retrieves the track ids
+/// @param in_out_count The touch count
+/// @param out_x The x array
+/// @param out_y The y array
+/// @param out_strength The strength array, or NULL
+/// @param out_ids The track id array, or NULL. An id stays with a finger for as long as it's down. They're all 0 if esp_lcd_touch (prior to 1.2.0) or the touch driver doesn't support them
+void panel_touch_read_raw_ex(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y, uint16_t* out_strength, uint8_t* out_ids);
 /// @brief Retrieves the I/O handle for the touch panel
 /// @return The I/O handle
 void* panel_touch_io_handle(void);

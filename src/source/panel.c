@@ -1285,14 +1285,25 @@ void panel_touch_init(void) {
 #endif
     ESP_ERROR_CHECK(TOUCH_INIT(touch_io_handle,&touch_cfg,&touch_handle));
 }
-// esp_lcd_touch 1.2.0 added esp_lcd_touch_get_data() and deprecated esp_lcd_touch_get_coordinates()
-// (it's slated for removal in 2.0.0). The touch header has no version macro, so under ESP-IDF's
-// build the version is read from the component's manifest (see CMakeLists.txt) and
-// PANEL_TOUCH_GET_DATA is defined accordingly. It can also be defined manually (0 or 1),
-// for example in custom_panel.h or build flags. Otherwise the old call is used, with the
-// deprecation warning silenced, which works with every version prior to 2.0.0
-#ifndef PANEL_TOUCH_GET_DATA
-#define PANEL_TOUCH_GET_DATA 0
+// esp_lcd_touch 1.2.0 added esp_lcd_touch_get_data(), which also reports track ids, and deprecated
+// esp_lcd_touch_get_coordinates() (it's slated for removal in 2.0.0). PANEL_TOUCH_GET_DATA picks one:
+// 1 always uses the new call, and 0 always uses the old one. ESP-IDF's build sets it to 1 if the
+// component's manifest says it's new enough (see CMakeLists.txt), and it can be defined manually,
+// for example in custom_panel.h or build flags.
+// When it isn't defined, the linker works it out: the touch header has no version macro, so the new
+// call is referenced weakly, and is NULL if the library doesn't have it, in which case the old one is used.
+#if !defined(PANEL_TOUCH_GET_DATA)
+// same layout as esp_lcd_touch_point_data_t, which older headers don't declare
+typedef struct {
+    uint8_t track_id;
+    uint16_t x;
+    uint16_t y;
+    uint16_t strength;
+} touch_point_data_t;
+extern esp_err_t touch_get_data(esp_lcd_touch_handle_t tp, touch_point_data_t* data, uint8_t* point_cnt, uint8_t max_point_cnt) __asm__("esp_lcd_touch_get_data") __attribute__((weak));
+#elif PANEL_TOUCH_GET_DATA
+typedef esp_lcd_touch_point_data_t touch_point_data_t;
+#define touch_get_data esp_lcd_touch_get_data
 #endif
 #ifdef CONFIG_ESP_LCD_TOUCH_MAX_POINTS
 #define PANEL_TOUCH_MAX_POINTS CONFIG_ESP_LCD_TOUCH_MAX_POINTS
@@ -1307,12 +1318,13 @@ static uint8_t touch_cache_count = 0;
 static uint16_t touch_cache_x[PANEL_TOUCH_MAX_POINTS];
 static uint16_t touch_cache_y[PANEL_TOUCH_MAX_POINTS];
 static uint16_t touch_cache_strength[PANEL_TOUCH_MAX_POINTS];
-static void touch_cache_fill(void) {
-#if PANEL_TOUCH_GET_DATA
-    esp_lcd_touch_point_data_t data[PANEL_TOUCH_MAX_POINTS];
+static uint8_t touch_cache_id[PANEL_TOUCH_MAX_POINTS];
+#if !defined(PANEL_TOUCH_GET_DATA) || PANEL_TOUCH_GET_DATA
+static void touch_cache_fill_data(void) {
+    touch_point_data_t data[PANEL_TOUCH_MAX_POINTS];
     uint8_t count = 0;
-    if(ESP_OK!=esp_lcd_touch_get_data(touch_handle,data,&count,PANEL_TOUCH_MAX_POINTS)) {
-        touch_cache_count = 0;
+    touch_cache_count = 0;
+    if(ESP_OK!=touch_get_data(touch_handle,data,&count,PANEL_TOUCH_MAX_POINTS)) {
         return;
     }
     if(count>PANEL_TOUCH_MAX_POINTS) {
@@ -1322,11 +1334,16 @@ static void touch_cache_fill(void) {
         touch_cache_x[i]=data[i].x;
         touch_cache_y[i]=data[i].y;
         touch_cache_strength[i]=data[i].strength;
+        touch_cache_id[i]=data[i].track_id; // 0 if the driver doesn't support it
     }
     touch_cache_count = count;
-#else
+}
+#endif
+#if !defined(PANEL_TOUCH_GET_DATA) || !PANEL_TOUCH_GET_DATA
+static void touch_cache_fill_coordinates(void) {
     uint8_t count = 0;
-    // some drivers don't fill strength, so don't leave stale values in it
+    // some drivers don't fill strength, so don't leave stale values in it.
+    // touch_cache_id is never written here, so it's always 0
     memset(touch_cache_strength,0,sizeof(touch_cache_strength));
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
@@ -1336,9 +1353,22 @@ static void touch_cache_fill(void) {
         count = PANEL_TOUCH_MAX_POINTS;
     }
     touch_cache_count = touched?count:0;
+}
+#endif
+static void touch_cache_fill(void) {
+#if !defined(PANEL_TOUCH_GET_DATA)
+    if(touch_get_data!=NULL) {
+        touch_cache_fill_data();
+    } else {
+        touch_cache_fill_coordinates();
+    }
+#elif PANEL_TOUCH_GET_DATA
+    touch_cache_fill_data();
+#else
+    touch_cache_fill_coordinates();
 #endif
 }
-void panel_touch_read_raw(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength) {
+void panel_touch_read_raw_ex(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength,uint8_t* out_ids) {
     size_t req = *in_out_count;
     if(touch_handle==NULL || req==0) {
         *in_out_count = 0;
@@ -1351,11 +1381,17 @@ void panel_touch_read_raw(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,u
         if(out_strength!=NULL) {
             out_strength[i]=touch_cache_strength[i];
         }
+        if(out_ids!=NULL) {
+            out_ids[i]=touch_cache_id[i];
+        }
     }
     *in_out_count = count;
 }
-void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength) {
-    panel_touch_read_raw(in_out_count,out_x,out_y,out_strength);
+void panel_touch_read_raw(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength) {
+    panel_touch_read_raw_ex(in_out_count,out_x,out_y,out_strength,NULL);
+}
+void panel_touch_read_ex(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength,uint8_t* out_ids) {
+    panel_touch_read_raw_ex(in_out_count,out_x,out_y,out_strength,out_ids);
 #if defined(LCD_BUS) && (TOUCH_WIDTH!=LCD_WIDTH||TOUCH_HEIGHT!=LCD_HEIGHT || TOUCH_LEFT_OVERHANG!=0 ||TOUCH_RIGHT_OVERHANG!=0||TOUCH_TOP_OVERHANG!=0||TOUCH_BOTTOM_OVERHANG!=0)
     for(size_t i = 0;i<*in_out_count;++i) {
         // the panel may have a different res than the screen
@@ -1376,6 +1412,9 @@ void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint1
         }
     }
 #endif
+}
+void panel_touch_read(size_t* in_out_count,uint16_t* out_x,uint16_t* out_y,uint16_t* out_strength) {
+    panel_touch_read_ex(in_out_count,out_x,out_y,out_strength,NULL);
 }
 void panel_touch_update(void) {
     if(touch_handle==NULL) {
