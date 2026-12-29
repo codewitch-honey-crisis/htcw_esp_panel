@@ -221,7 +221,72 @@ Example setting: `40`
 
 For SD just define the pins, and the `SD_SPI_HOST` if it's SPI. Otherwise it uses SDMMC. `SD_PIN_NUM_WP` and `SD_PIN_NUM_CD` are for write protection and line change detection, respectively
 
+### LCD_FRAMEBUFFER_COUNT
+
+RGB and MIPI only. How many frame buffers the driver has, from `1` to `3`. Defaults to `1`. With 2 or more, `LCD_DIRECT` gets defined as `1` (see [Drawing on any display](#drawing-on-any-display)).
+
+Example setting: `2`
+
+### RGB displays and sdkconfig
+
+The picture jumps if an RGB display's interrupt is late. You'll get a warning in the build and at startup unless `CONFIG_SPIRAM_XIP_FROM_PSRAM` is on and `CONFIG_LCD_RGB_RESTART_IN_VSYNC` is off. PlatformIO keeps an old `sdkconfig.<env>` whatever `sdkconfig.defaults` says, so delete it after changing either one. Define `PANEL_NO_SDKCONFIG_CHECK` to turn the warnings off.
+
 ## Using the API
+
+```c
+void panel_init(void);
+```
+This initializes everything the panel has, in the order it needs: power, I/O expander, display, touch and buttons. You can call each one's own init function instead. An SD card is left to `panel_sd_init()`, since that can fail. Call this on the core that will do the drawing, because that's where an RGB display's interrupt ends up.
+
+### Drawing on any display
+
+There are two kinds of display, and `LCD_DIRECT` tells you which one you have.
+
+- **`LCD_DIRECT` is `0`** (SPI, I2C, I8080): the display has its own memory. You draw a piece in a small transfer buffer, send it to where it goes, and repeat.
+- **`LCD_DIRECT` is `1`** (RGB and MIPI, with an `LCD_FRAMEBUFFER_COUNT` of at least 2): the display has no memory. The driver sends it a whole frame buffer from PSRAM, over and over. You draw in one that isn't being shown, and then have the driver change over to it.
+
+These work the same way for both:
+
+```c
+void* panel_lcd_draw_buffer(size_t index);
+void panel_lcd_present(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, void* buffer);
+void panel_lcd_flush_complete(void); // you implement this
+```
+
+1. Get the buffers from `panel_lcd_draw_buffer()`, starting at `0`, until it returns `NULL`. Each is `LCD_DRAW_BUFFER_SIZE` bytes.
+2. Draw in one, and pass it to `panel_lcd_present()` with the area you drew.
+3. Leave it alone until `panel_lcd_flush_complete()` is called. That means the display is done with a buffer: the one you sent if `LCD_DIRECT` is `0`, or the one it was showing *before* yours if it's `1`.
+
+`LCD_PIXEL_LITTLE_ENDIAN` is `1` if the display takes little endian pixels, and `0` if it takes big endian ones.
+
+With uix:
+
+```cpp
+using px_t = gfx::rgb_pixel<16, LCD_PIXEL_LITTLE_ENDIAN ? gfx::endian::little : gfx::endian::big>;
+static uix::display<px_t> disp({LCD_WIDTH, LCD_HEIGHT});
+
+extern "C" IRAM_ATTR void panel_lcd_flush_complete(void) { disp.flush_complete(); }
+static void flush(const uix::flush_info& info, void*) {
+    const uix::rect16& r = LCD_DIRECT ? info.drawn : info.bounds;
+    panel_lcd_present(r.x1, r.y1, r.x2, r.y2, info.data);
+}
+// after panel_init()
+disp.on_flush_callback(flush);
+disp.buffers(LCD_DIRECT ? uix::update_mode::direct : uix::update_mode::partial, LCD_DRAW_BUFFER_SIZE,
+             panel_lcd_draw_buffer(0), panel_lcd_draw_buffer(1), panel_lcd_draw_buffer(2));
+```
+
+#### What panel_lcd_present() takes care of when LCD_DIRECT is 1
+
+- **When the old frame buffer is free.** An RGB display's interrupt copies ahead of what's being shown, and picks its next frame buffer when it has copied the last of this one, a little before vsync. If you change frame buffers in between, yours waits for the frame after, so at that vsync the old one is still in use. ESP-IDF reports the actual moment (`on_frame_buf_complete`), and that's when `panel_lcd_flush_complete()` is called. MIPI displays report it too.
+- **The CPU's cache.** What you drew may still be in the cache rather than in PSRAM. Writing it back turns interrupts off, and too much of that at once makes an RGB display's interrupt late. So it's done 4 rows at a time.
+- **Early completion.** The driver reports a transfer as complete as soon as it's told which frame buffer is next. That's not when the old one is free, so it isn't passed on.
+
+Don't register your own callbacks on `panel_lcd_handle()`. ESP-IDF only keeps one set, so yours would replace the ones that do this.
+
+`panel_lcd_flush()` and `panel_lcd_on_vsync()` still work as they always have.
+
+### The rest
 
 The LCD API is only available when an LCD has been configured. You can determine this by checking if `LCD_BUS` is defined.
 
@@ -247,9 +312,21 @@ void panel_lcd_flush_complete(void);
 This function must be implemented by you. It notifies you when the last call to `panel_lcd_flush()` is completed.
 
 ```c
+void* panel_lcd_handle(void);
+void* panel_lcd_io_handle(void);
+```
+These return the ESP LCD Panel API's handles, for anything not covered here. An RGB display with no `LCD_INIT` has no I/O handle, so that one's `NULL`.
+
+```c
+void panel_lcd_backlight(uint8_t level); // if LCD_BCKL_PWM is defined
+void panel_lcd_backlight(bool on);       // if only LCD_BCKL is
+```
+This sets the backlight.
+
+```c
 size_t panel_lcd_vsync_flush_count(void);
 ```
-With supported displays, this will return the number of calls to `panel_lcd_flush_complete()` since the last display vertical sync. On displays where it's not supported, it will always be zero.
+With supported displays, this will return the number of calls to `panel_lcd_flush()` or `panel_lcd_present()` since the last display vertical sync. On displays where it's not supported, it will always be zero.
 
 ```c
 uint16_t panel_lcd_width(void);

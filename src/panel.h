@@ -28,6 +28,11 @@ extern "C" {
 swspi_bus_handle_t panel_sw_spi_bus(int host);
 #endif
 
+/// @brief Initializes everything the panel has, in the order it needs: power, I/O expander, display, touch and buttons.
+/// An SD card isn't included. Use panel_sd_init() for that.
+/// @remarks Call it on the core that will do the drawing. An RGB display's interrupt runs on the core that initialized it.
+void panel_init(void);
+
 #ifdef LCD_BUS
 /// @brief Initializes the display
 void panel_lcd_init(void);
@@ -38,6 +43,28 @@ void panel_lcd_init(void);
 /// @param y2 The y2 coord
 /// @param bitmap The bitmap data
 void panel_lcd_flush(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, void* bitmap);
+/// @brief Retrieves a buffer to draw in, whichever kind of display it is: a transfer buffer, or a frame buffer if LCD_DIRECT is 1.
+/// Each is LCD_DRAW_BUFFER_SIZE bytes. Show what's drawn with panel_lcd_present()
+/// @param index The index of the buffer. Use them in this order, starting with 0: the last frame buffer is the one that's on the display to begin with
+/// @return The buffer, or NULL if there isn't one at that index
+void* panel_lcd_draw_buffer(size_t index);
+/// @brief Shows what was drawn in one of panel_lcd_draw_buffer()'s buffers. panel_lcd_flush_complete() is called once there's a buffer free to draw in again
+/// @param x1 The x1 coord of what was drawn
+/// @param y1 The y1 coord of what was drawn
+/// @param x2 The x2 coord of what was drawn
+/// @param y2 The y2 coord of what was drawn
+/// @param buffer The buffer, as returned by panel_lcd_draw_buffer()
+/// @remarks If LCD_DIRECT is 0 this sends the buffer to those coordinates, the same as panel_lcd_flush().
+/// If it's 1, buffer is an entire frame, and the display changes over to it at the start of its next frame. panel_lcd_flush_complete()
+/// is called at that point, because that's when the display is done with the frame buffer it was showing. Don't present another until then.
+void panel_lcd_present(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, void* buffer);
+/// @brief Retrieves the I/O handle for the LCD
+/// @return The I/O handle, or NULL if it doesn't have one
+void* panel_lcd_io_handle(void);
+/// @brief Retrieves the handle for the LCD
+/// @return The handle
+/// @remarks Don't register event callbacks with it. ESP-IDF only keeps one set, so that would remove this library's.
+void* panel_lcd_handle(void);
 #if LCD_TRANSFER_SIZE > 0
 /// @brief Returns the transfer buffer 
 /// @return A pointer to the transfer buffer, of size LCD_TRANSFER_SIZE
@@ -46,33 +73,31 @@ void* panel_lcd_transfer_buffer(void);
 /// @brief Returns the secondary transfer buffer 
 /// @return A pointer to the secondary transfer buffer, of size LCD_TRANSFER_SIZE
 void* panel_lcd_transfer_buffer2(void);
-/// @brief Retrieves the I/O handle for the LCD
-/// @return The I/O handle
-void* panel_lcd_io_handle(void);
-/// @brief Retrieves the handle for the LCD
-/// @return The handle
-void* panel_lcd_handle(void);
 #endif
-#ifdef LCD_PIN_NUM_BCKL
-#if LCD_PIN_NUM_BCKL > -1
-#ifdef LCD_BCKL_PWM_CHANNEL
+#endif
+#ifdef LCD_BCKL
+#ifdef LCD_BCKL_PWM
+/// @brief Sets the backlight's brightness
+/// @param level The level, from 0 for off to 255 for full
 void panel_lcd_backlight(uint8_t level);
 #else
+/// @brief Turns the backlight on or off
+/// @param on True for on, or false for off
 void panel_lcd_backlight(bool on);
 #endif
 #endif
-#endif
-#endif
 #if LCD_BUS == PANEL_BUS_RGB || LCD_BUS == PANEL_BUS_MIPI
+/// @brief Retrieves one of the driver's frame buffers
+/// @param index The index of the frame buffer. The display starts out showing 0
+/// @return The frame buffer, or NULL if there isn't one at that index
 void* panel_lcd_framebuffer(size_t index);
-#endif
-#if LCD_BUS == PANEL_BUS_RGB
-#ifdef LCD_VSYNC
-void panel_lcd_on_vsync();
-#endif
+/// @brief Called from an interrupt at each vertical sync. Implementing it is optional.
+/// @remarks An RGB display isn't necessarily done with a frame buffer at this point. Use panel_lcd_present() to find out when it is.
+void panel_lcd_on_vsync(void);
 #endif
 #if LCD_SYNC_TRANSFER == 0
-/// @brief Called when a transfer is complete. To be implemented by the panel_lcd_init() caller
+/// @brief Called when a transfer is complete, and the buffer can be drawn in again. After panel_lcd_present() with LCD_DIRECT, it's when the
+/// display has changed frame buffers. To be implemented by the panel_lcd_init() caller. It's usually called from an interrupt, so mark it IRAM_ATTR
 void panel_lcd_flush_complete(void);
 #endif
 /// @brief Indicates how many flushes have occurred since the vblanking period was active

@@ -191,6 +191,41 @@
 #define LCD_DATA_WIDTH 16
 #endif
 #endif 
+// 1 if the display is drawn directly in the driver's frame buffers, which it shows in turn (RGB and
+// MIPI, with at least 2 of them). 0 if it's drawn a piece at a time in the transfer buffers.
+// See panel_lcd_draw_buffer() and panel_lcd_present()
+#if (LCD_BUS == PANEL_BUS_RGB || LCD_BUS == PANEL_BUS_MIPI) && defined(LCD_FRAMEBUFFER_COUNT)
+#if LCD_FRAMEBUFFER_COUNT > 1
+#define LCD_DIRECT 1
+#endif
+#endif
+#ifndef LCD_DIRECT
+#define LCD_DIRECT 0
+#endif
+// The size of each of panel_lcd_draw_buffer()'s buffers, in bytes. 0 if there aren't any
+#if LCD_DIRECT
+#define LCD_DRAW_BUFFER_SIZE (((LCD_HRES)*(LCD_VRES)*(LCD_BIT_DEPTH)+7)/8)
+#else
+#define LCD_DRAW_BUFFER_SIZE (LCD_TRANSFER_SIZE)
+#endif
+// The byte order of the pixels that the display is given: 1 for little endian, 0 for big endian.
+// It's big unless LCD_DATA_ENDIAN_LITTLE is set, or an I8080 bus swaps the bytes on their way
+// out, or an RGB bus has its data lines wired without swapping them (LCD_SWAP_COLOR_BYTES is 0)
+#ifndef LCD_PIXEL_LITTLE_ENDIAN
+#if defined(LCD_DATA_ENDIAN_LITTLE)
+#if LCD_DATA_ENDIAN_LITTLE
+#define LCD_PIXEL_LITTLE_ENDIAN 1
+#endif
+#endif
+#if !defined(LCD_PIXEL_LITTLE_ENDIAN) && defined(LCD_SWAP_COLOR_BYTES)
+#if (LCD_BUS == PANEL_BUS_I8080 && LCD_SWAP_COLOR_BYTES) || (LCD_BUS == PANEL_BUS_RGB && !LCD_SWAP_COLOR_BYTES)
+#define LCD_PIXEL_LITTLE_ENDIAN 1
+#endif
+#endif
+#ifndef LCD_PIXEL_LITTLE_ENDIAN
+#define LCD_PIXEL_LITTLE_ENDIAN 0
+#endif
+#endif
 #endif
 #ifndef TOUCH_BUS
 #if defined(TOUCH_SPI_HOST)

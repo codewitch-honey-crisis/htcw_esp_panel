@@ -37,10 +37,21 @@
 #include "esp_lcd_mipi_dsi.h"
 #endif
 #if LCD_BUS == PANEL_BUS_RGB
+#include "esp_cache.h"
 #include "esp_lcd_panel_rgb.h"
+// An RGB display's interrupt refills a small buffer from the frame buffer in PSRAM, just ahead of the
+// pixels going out. If it's late, the picture jumps, and these two settings can cause that
+#ifndef PANEL_NO_SDKCONFIG_CHECK
+#ifdef CONFIG_SOC_SPIRAM_XIP_SUPPORTED
+#ifndef CONFIG_SPIRAM_XIP_FROM_PSRAM
+#define PANEL_WARN_XIP
+#warning "The RGB display may lose sync. Set CONFIG_SPIRAM_XIP_FROM_PSRAM=y (and with PlatformIO, delete the old sdkconfig.<env> file)"
 #endif
-#ifdef LCD_BCKL_PWM_CHANNEL
-#include "driver/ledc.h"
+#endif
+#ifdef CONFIG_LCD_RGB_RESTART_IN_VSYNC
+#warning "The RGB display may lose sync. Turn off CONFIG_LCD_RGB_RESTART_IN_VSYNC (and with PlatformIO, delete the old sdkconfig.<env> file)"
+#endif
+#endif
 #endif
 #ifdef EXPANDER
 #include "esp_io_expander.h"
@@ -65,6 +76,13 @@ static volatile int lcd_flushing = 0;
 #endif
 #if LCD_VSYNC > 0
 static volatile size_t vsync_count = 0;
+#endif
+#if LCD_DIRECT
+// true while panel_lcd_present() is in the driver, which reports a "transfer" as soon as it's been told
+// which frame buffer is next. That's not when the old one is free, so it isn't passed on
+static volatile bool lcd_presenting = false;
+// true from when the driver has been given a frame buffer until it has moved on to it
+static volatile bool lcd_swapping = false;
 #endif
 #ifdef LCD_ROTATION
 // Orientation flags as passed to esp_lcd_panel_swap_xy()/esp_lcd_panel_mirror()
@@ -403,9 +421,27 @@ void panel_lcd_flush(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, void *b
     vsync_count = vsync_count + 1;
 #endif
 }
+#if LCD_DIRECT
+// Called from the driver's interrupt, just after it has moved on to the frame buffer it was last given.
+// If that was a new one, the one before it is free
+static IRAM_ATTR void lcd_frame_done(void) {
+    if(!lcd_swapping) {
+        return; // it's the same frame again
+    }
+    lcd_swapping = false;
+#if LCD_SYNC_TRANSFER == 0
+    panel_lcd_flush_complete();
+#endif
+}
+#endif
 #if  LCD_BUS == PANEL_BUS_RGB
 // LCD Panel API calls this
 static IRAM_ATTR bool on_flush_complete(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t *edata, void *user_ctx) {
+#if LCD_DIRECT
+    if(lcd_presenting) {
+        return false;
+    }
+#endif
     // let the display know the flush has finished
 #if LCD_SYNC_TRANSFER == 0
     panel_lcd_flush_complete();
@@ -414,7 +450,16 @@ static IRAM_ATTR bool on_flush_complete(esp_lcd_panel_handle_t panel, const esp_
 #endif
     return true;
 }
-IRAM_ATTR __attribute__((weak)) void panel_lcd_on_vsync() {
+#if LCD_DIRECT
+// LCD Panel API calls this. The driver copies ahead of what the display is showing, and picks the next
+// frame buffer as soon as it has copied the last of this one, which is before vsync. A frame buffer that
+// it's given in between has to wait for the frame after, so vsync would be too soon to call the old one free
+static IRAM_ATTR bool on_frame_done(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t *edata, void *user_ctx) {
+    lcd_frame_done();
+    return true;
+}
+#endif
+IRAM_ATTR __attribute__((weak)) void panel_lcd_on_vsync(void) {
 
 }
 
@@ -440,6 +485,11 @@ static IRAM_ATTR bool on_flush_complete(esp_lcd_panel_io_handle_t lcd_io, esp_lc
 #endif
 #if LCD_BUS == PANEL_BUS_MIPI
 static IRAM_ATTR bool on_flush_complete(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *user_ctx) {
+#if LCD_DIRECT
+    if(lcd_presenting) {
+        return false;
+    }
+#endif
     // let the display know the flush has finished
 #if LCD_SYNC_TRANSFER == 0
     panel_lcd_flush_complete();
@@ -454,12 +504,18 @@ static IRAM_ATTR bool on_flush_complete(esp_lcd_panel_handle_t panel, esp_lcd_dp
 // this is the MIPI equivalent of the RGB panel's on_vsync: the frame we switched
 // scanout to is now live, and the old one can be reused.
 // Weak default so MIPI apps that don't implement the hook still link.
-IRAM_ATTR __attribute__((weak)) void panel_lcd_on_vsync() {
+IRAM_ATTR __attribute__((weak)) void panel_lcd_on_vsync(void) {
 
 }
 static IRAM_ATTR bool on_mipi_refresh_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *user_ctx) {
     panel_lcd_on_vsync();
+#if LCD_DIRECT
+    // (unlike RGB, the driver moves on to the next frame buffer in the same interrupt)
+    lcd_frame_done();
+    return true;
+#else
     return false;
+#endif
 }
 #endif
 #if LCD_BUS == PANEL_BUS_RGB || LCD_BUS == PANEL_BUS_MIPI
@@ -477,6 +533,69 @@ void* panel_lcd_framebuffer(size_t index) {
     return lcd_framebuffers[index];
 }
 #endif
+void* panel_lcd_draw_buffer(size_t index) {
+#if LCD_DIRECT
+    // the display starts out showing frame buffer 0, so that one comes last
+    return index<lcd_framebuffers_size?lcd_framebuffers[(index+1)%lcd_framebuffers_size]:NULL;
+#else
+#if LCD_TRANSFER_SIZE > 0
+    if(index==0) {
+        return draw_buffer;
+    }
+#if LCD_SYNC_TRANSFER == 0
+    if(index==1) {
+        return draw_buffer2;
+    }
+#endif
+#endif
+    return NULL;
+#endif
+}
+void panel_lcd_present(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, void* buffer) {
+#if LCD_DIRECT
+    if(lcd_handle==NULL) {
+        ESP_LOGE(TAG,"panel_lcd_present() was invoked but panel_lcd_init() was never called.");
+        return;
+    }
+    size_t i = 0;
+    while(i<lcd_framebuffers_size && lcd_framebuffers[i]!=buffer) {
+        ++i;
+    }
+    if(i==lcd_framebuffers_size) {
+        ESP_LOGE(TAG,"panel_lcd_present() needs a buffer from panel_lcd_draw_buffer().");
+        ESP_ERROR_CHECK(ESP_ERR_INVALID_ARG);
+    }
+#if LCD_BUS == PANEL_BUS_RGB
+    // What was drawn has to get from the CPU's cache to PSRAM. Interrupts are off while that's done, and
+    // the display's can't wait long, so do it a few rows at a time. ESP-IDF 6's driver does all of the
+    // area it's given at once, so it's only given one row: all it needs to know is which frame buffer
+    const size_t stride = ((LCD_HRES)*(LCD_BIT_DEPTH)+7)/8;
+    for(size_t y = y1;y<=y2;y+=4) {
+        const size_t rows = (y2-y+1)<4?(y2-y+1):4;
+        (void)esp_cache_msync((uint8_t*)buffer+y*stride,rows*stride,ESP_CACHE_MSYNC_FLAG_DIR_C2M|ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    }
+    x1 = 0;
+    y1 = 0;
+    x2 = (LCD_HRES)-1;
+    y2 = 0;
+#endif
+    lcd_presenting = true;
+    esp_err_t err = esp_lcd_panel_draw_bitmap(lcd_handle,x1,y1,x2+1,y2+1,buffer);
+    lcd_presenting = false;
+    ESP_ERROR_CHECK(err);
+    // Only now, or the end of the frame before could be taken for the end of this one. If this one is
+    // picked up before this line, it's reported a frame late, which does no harm
+    lcd_swapping = true;
+#if LCD_VSYNC > 0
+    vsync_count = vsync_count + 1;
+#endif
+#if LCD_SYNC_TRANSFER > 0
+    while(lcd_swapping) portYIELD();
+#endif
+#else
+    panel_lcd_flush(x1,y1,x2,y2,buffer);
+#endif
+}
 
 
 void panel_lcd_init(void) {
@@ -607,6 +726,12 @@ void panel_lcd_init(void) {
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_i80(i80_bus, &i80_io_cfg, &lcd_io_handle));
 #endif
 #if LCD_BUS == PANEL_BUS_RGB
+#ifdef PANEL_WARN_XIP
+    ESP_LOGW(TAG,"CONFIG_SPIRAM_XIP_FROM_PSRAM is off, so the display may lose sync.");
+#endif
+#if defined(CONFIG_LCD_RGB_RESTART_IN_VSYNC) && !defined(PANEL_NO_SDKCONFIG_CHECK)
+    ESP_LOGW(TAG,"CONFIG_LCD_RGB_RESTART_IN_VSYNC is on, so the display may lose sync.");
+#endif
 #ifdef LCD_RESET
     LCD_RESET;
 #endif
@@ -813,7 +938,7 @@ void panel_lcd_init(void) {
 #ifndef LEGACY_I2C
     i2c_master_bus_handle_t i2c_bus_handle;
     ESP_ERROR_CHECK(i2c_master_get_bus_handle((i2c_port_num_t)LCD_I2C_HOST,&i2c_bus_handle));
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c_v2((i2c_master_bus_handle_t)i2c_bus_handle, &lcd_i2c_cfg, &lcd_io_handle));
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c((i2c_master_bus_handle_t)i2c_bus_handle, &lcd_i2c_cfg, &lcd_io_handle));
 #else
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c_v1((uint32_t)LCD_I2C_HOST, &lcd_i2c_cfg, &lcd_io_handle));
 #endif
@@ -916,7 +1041,12 @@ void panel_lcd_init(void) {
     esp_lcd_rgb_panel_event_callbacks_t rgb_cbs;
     memset(&rgb_cbs,0,sizeof(rgb_cbs));
     rgb_cbs.on_color_trans_done = on_flush_complete;
+#if LCD_VSYNC > 0
     rgb_cbs.on_vsync = on_vsync;
+#endif
+#if LCD_DIRECT
+    rgb_cbs.on_frame_buf_complete = on_frame_done;
+#endif
     ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(lcd_handle,&rgb_cbs,NULL));
 #endif
 #if LCD_BUS == PANEL_BUS_MIPI 
@@ -1667,7 +1797,25 @@ void panel_expander_init(void) {
 #endif
     ESP_ERROR_CHECK(EXPANDER_INIT((i2c_port_num_t)EXPANDER_I2C_HOST,EXPANDER_I2C_ADDRESS,&expander_handle));
 }
-void panel_expander_handle(void) {
+void* panel_expander_handle(void) {
     return expander_handle;
 }
 #endif
+void panel_init(void) {
+    // power first: an M5Stack Core2's display has none until this is done
+#ifdef POWER
+    panel_power_init();
+#endif
+#ifdef EXPANDER
+    panel_expander_init();
+#endif
+#ifdef LCD_BUS
+    panel_lcd_init();
+#endif
+#ifdef TOUCH_BUS
+    panel_touch_init();
+#endif
+#ifdef BUTTON
+    panel_button_init();
+#endif
+}
